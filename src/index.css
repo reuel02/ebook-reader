@@ -12,6 +12,10 @@
   --on-accent: #ffffff;
   --page: #ffffff;
   --selection: rgb(142 42 60 / 0.28);
+  --hl-yellow: #ffe27a;
+  --hl-green: #b9e6ac;
+  --hl-blue: #aed8fb;
+  --hl-pink: #ffbdd3;
   color-scheme: light;
 }
 
@@ -22,6 +26,10 @@
   --muted: #69583f;
   --line: #d8c8a8;
   --page: #f5e9d0;
+  --hl-yellow: #ffdf6b;
+  --hl-green: #bfe0a0;
+  --hl-blue: #b3d4e6;
+  --hl-pink: #f8b9c4;
 }
 
 [data-theme='dark'] {
@@ -34,6 +42,10 @@
   --on-accent: #2a0d13;
   --page: #1f1f1f;
   --selection: rgb(229 146 161 / 0.38);
+  --hl-yellow: #7a6212;
+  --hl-green: #2f6638;
+  --hl-blue: #1f5a85;
+  --hl-pink: #85395a;
   color-scheme: dark;
 }
 
@@ -48,6 +60,10 @@
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
   --color-page: var(--page);
+  --color-hl-yellow: var(--hl-yellow);
+  --color-hl-green: var(--hl-green);
+  --color-hl-blue: var(--hl-blue);
+  --color-hl-pink: var(--hl-pink);
   --font-sans: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
   --font-serif: 'Literata Variable', Georgia, serif;
 }
@@ -109,6 +125,26 @@
 /* Branco vira #1f1f1f, a mesma cor de --page; o giro preserva os matizes. */
 [data-theme='dark'] .page-canvas {
   filter: invert(0.88) hue-rotate(180deg);
+}
+
+/* Destaques: escurecem o papel claro ou clareiam o escuro, sem cobrir a letra. */
+.highlights {
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+[data-theme='dark'] .highlights {
+  mix-blend-mode: lighten;
+}
+
+.highlights > span {
+  position: absolute;
+  border-radius: 2px;
+  background: var(--color);
+}
+
+.highlights > .has-note {
+  border-bottom: 2px solid var(--accent);
 }
 
 /* Texto invisível sobre a página, só para seleção. Baseado em pdf_viewer.css

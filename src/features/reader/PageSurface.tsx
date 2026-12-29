@@ -1,11 +1,13 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import { memo, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { StickyNote } from 'lucide-react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { loadPageContent } from '@/core/pdf/pageContent'
 import { loadPdfJs } from '@/core/pdf/pdfjs'
 import { marginsOfCanvas, releaseCanvas, renderPage } from '@/core/pdf/render'
 import type { Frame } from '@/core/reader/layout'
-import type { Margins } from '@/data/schema'
-import { registerTextLayer } from './textSelection'
+import type { Annotation, Margins } from '@/data/schema'
+import { paintHighlights } from './highlights'
+import { registerTextLayer, type PageTextLayer } from './textSelection'
 
 interface PageSurfaceProps {
   doc: PDFDocumentProxy
@@ -17,7 +19,11 @@ interface PageSurfaceProps {
   /** Espera antes do primeiro desenho, para não desenhar páginas só de passagem. */
   delay?: number
   onMargins?: (page: number, margins: Margins | null) => void
+  annotations?: Annotation[]
+  onOpenAnnotation: (id: string) => void
 }
+
+const NO_ANNOTATIONS: Annotation[] = []
 
 const RERENDER_DELAY = 150
 
@@ -30,9 +36,13 @@ export const PageSurface = memo(function PageSurface({
   hasText,
   delay = 0,
   onMargins,
+  annotations = NO_ANNOTATIONS,
+  onOpenAnnotation,
 }: PageSurfaceProps) {
   const canvasHost = useRef<HTMLDivElement>(null)
   const textHost = useRef<HTMLDivElement>(null)
+  const highlightHost = useRef<HTMLDivElement>(null)
+  const [textLayer, setTextLayer] = useState<PageTextLayer | null>(null)
   const current = useRef<HTMLCanvasElement | null>(null)
   const initial = useRef({ priority, delay })
   const [failed, setFailed] = useState(false)
@@ -85,7 +95,7 @@ export const PageSurface = memo(function PageSurface({
     let cleanup: (() => void) | undefined
 
     void (async () => {
-      const [pdfjs, { content }, proxy] = await Promise.all([
+      const [pdfjs, { content, index }, proxy] = await Promise.all([
         loadPdfJs(),
         loadPageContent(doc, page),
         doc.getPage(page),
@@ -105,7 +115,9 @@ export const PageSurface = memo(function PageSurface({
       await layer.render()
       if (cancelled) return
       host.replaceChildren(container)
-      cleanup = registerTextLayer(container)
+      const pageLayer = { page, text: index.text, runs: layer.textDivs, starts: index.starts }
+      cleanup = registerTextLayer(container, pageLayer)
+      setTextLayer(pageLayer)
     })().catch(() => {
       // Sem camada de texto a página continua legível; só não dá para selecionar.
     })
@@ -116,6 +128,11 @@ export const PageSurface = memo(function PageSurface({
       container.remove()
     }
   }, [doc, page, hasText])
+
+  // As medidas são relativas à página, então o zoom não exige pintar de novo.
+  useLayoutEffect(() => {
+    if (textLayer) paintHighlights(highlightHost.current!, textHost.current!, textLayer, annotations)
+  }, [textLayer, annotations])
 
   return (
     <div
@@ -133,14 +150,38 @@ export const PageSurface = memo(function PageSurface({
           left: -margins.left * fullWidth,
           top: -margins.top * fullHeight,
         }}
+        data-page-full
       >
         <div ref={canvasHost} className="page-canvas absolute inset-0" />
+        <div ref={highlightHost} className="highlights absolute inset-0" />
         <div
           ref={textHost}
           className="absolute inset-0"
           style={{ '--frame-scale': frame.scale } as CSSProperties}
         />
       </div>
+      {annotations.map(({ id, type, point, note }) => {
+        if (type !== 'note' || !point) return null
+        // Mantém o botão inteiro à vista, mesmo com margens cortadas.
+        const keepInside = (value: number, size: number) => Math.min(size - 22, Math.max(22, value))
+        return (
+          <button
+            key={id}
+            type="button"
+            aria-label={`Nota: ${note || 'vazia'}`}
+            className="absolute z-10 flex size-11 -translate-1/2 items-center justify-center"
+            style={{
+              left: keepInside((point.x - margins.left) * fullWidth, frame.width),
+              top: keepInside((point.y - margins.top) * fullHeight, frame.height),
+            }}
+            onClick={() => onOpenAnnotation(id)}
+          >
+            <span className="flex size-8 items-center justify-center rounded-md bg-accent text-on-accent shadow-md">
+              <StickyNote aria-hidden className="size-5" />
+            </span>
+          </button>
+        )
+      })}
       {failed && (
         <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-muted">
           Não foi possível mostrar esta página. O arquivo pode estar danificado neste ponto.

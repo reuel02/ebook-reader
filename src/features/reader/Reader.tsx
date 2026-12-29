@@ -1,33 +1,63 @@
-import { ALargeSmall, ArrowLeft, ChevronLeft, ChevronRight, Hash, List, Undo2, X } from 'lucide-react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import {
+  ALargeSmall,
+  ArrowLeft,
+  Bookmark,
+  ChevronLeft,
+  ChevronRight,
+  Hash,
+  List,
+  NotebookPen,
+  Undo2,
+  X,
+} from 'lucide-react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from 'react'
 import { useNavigate } from 'react-router'
+import { compareAnnotations, groupByPage } from '@/core/annotations/list'
+import { annotationsToMarkdown } from '@/core/annotations/markdown'
 import { currentEntry, readOutline, type OutlineEntry } from '@/core/pdf/outline'
+import { loadPageContent, yOfOffset } from '@/core/pdf/pageContent'
 import { statusAfterMove } from '@/core/reader/progress'
+import { buildAnchor } from '@/core/text/anchor'
+import {
+  createHighlight,
+  createLooseNote,
+  listAnnotations,
+  removeAnnotation,
+  restoreAnnotation,
+  toggleBookmark,
+} from '@/data/annotations'
 import { setStatus } from '@/data/books'
-import type { Book, BookLayout } from '@/data/schema'
+import type { Annotation, Book, BookLayout, HighlightColor } from '@/data/schema'
 import { setPrefs, usePrefs, type Prefs } from '@/features/settings/prefs'
 import { iconButton, quietButton } from '@/ui/buttons'
+import { safeFileName, saveFile } from '@/ui/saveFile'
 import { Sheet } from '@/ui/Sheet'
 import { useMediaQuery } from '@/ui/useMediaQuery'
+import { AnnotationSheet } from './AnnotationSheet'
 import { AppearancePanel } from './AppearancePanel'
 import { GoToPage } from './GoToPage'
+import { highlightAt, pagePointAt } from './highlights'
+import { NotesPanel } from './NotesPanel'
 import { OutlinePanel } from './OutlinePanel'
 import { PagedView } from './PagedView'
 import { PageSlider } from './PageSlider'
 import { ScrollView } from './ScrollView'
 import { SelectionBar } from './SelectionBar'
+import { rangeToPoints } from './textSelection'
 import { useCrop } from './useCrop'
 import { useElementSize } from './useElementSize'
 import { useFullscreen } from './useFullscreen'
-import { clampZoom, type TapZone } from './useGestures'
+import { clampZoom, type TapPoint, type TapZone } from './useGestures'
 import { usePositionSaver } from './usePositionSaver'
 import { useWakeLock } from './useWakeLock'
 import type { NavTarget, ReadingPoint, ViewHandle } from './viewTypes'
@@ -39,11 +69,18 @@ interface ReaderProps {
   start: ReadingPoint
 }
 
-type Panel = 'outline' | 'appearance' | 'goto'
+type Panel = 'outline' | 'notes' | 'appearance' | 'goto'
 
-const panelTitles = { outline: 'Sumário', appearance: 'Aparência' } as const
+const panelTitles = {
+  outline: 'Sumário',
+  notes: 'Notas e destaques',
+  appearance: 'Aparência',
+} as const
 
-const barButton = `${quietButton} px-1`
+const NO_ANNOTATIONS: Annotation[] = []
+const UNDO_TIME = 6000
+
+const barButton = `${quietButton} flex-col gap-0.5 px-1 py-1.5 text-sm`
 
 /** Viradas de página até o "voltar" sumir sozinho: a pessoa já ficou no destino. */
 const TURNS_TO_FORGET = 5
@@ -65,6 +102,15 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
   const [panel, setPanel] = useState<Panel | null>(null)
   const [origin, setOrigin] = useState<{ point: ReadingPoint; turns: number } | null>(null)
   const [outline, setOutline] = useState<OutlineEntry[] | null>(null)
+
+  const [editing, setEditing] = useState<{ annotation: Annotation; focusNote: boolean } | null>(null)
+  const [isPlacingNote, setIsPlacingNote] = useState(false)
+  const [undo, setUndo] = useState<Annotation | null>(null)
+
+  const annotations =
+    useLiveQuery(() => listAnnotations(book.id), [book.id]) ?? NO_ANNOTATIONS
+  const annotationsByPage = useMemo(() => groupByPage(annotations), [annotations])
+  const isBookmarked = annotationsByPage.get(page)?.some((a) => a.type === 'bookmark') ?? false
 
   const point = useRef<ReadingPoint>(target)
   const status = useRef(book.status)
@@ -143,15 +189,67 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
   )
 
   const jump = useCallback(
-    (to: number) => {
-      if (to === point.current.page) return
+    (to: number, y?: number) => {
       const from = point.current
+      if (to === from.page) {
+        if (y !== undefined) goTo({ page: to, y })
+        return
+      }
       // Ao procurar com vários saltos, "voltar" leva ao ponto antes do primeiro.
       setOrigin((old) => ({ point: old?.point ?? from, turns: 0 }))
-      goTo({ page: to, y: 0 })
+      goTo({ page: to, y: y ?? 0 })
     },
     [goTo],
   )
+
+  const highlight = async (range: Range, color: HighlightColor, openNote: boolean) => {
+    const points = rangeToPoints(range)
+    if (!points) return
+    const texts = new Map<number, string>()
+    for (let n = points.start.page; n <= points.end.page; n++) {
+      texts.set(n, (await loadPageContent(doc, n)).index.text)
+    }
+    const anchor = buildAnchor(points.start, points.end, texts)
+    if (!anchor) return
+    const annotation = await createHighlight(book.id, anchor, color)
+    setPrefs({ highlightColor: color })
+    if (openNote) setEditing({ annotation, focusNote: true })
+  }
+
+  const placeNote = async (at: { page: number; point: { x: number; y: number } }) => {
+    setIsPlacingNote(false)
+    const annotation = await createLooseNote(book.id, at.page, at.point)
+    setEditing({ annotation, focusNote: true })
+  }
+
+  const openAnnotation = useCallback(
+    (id: string) => {
+      const annotation = annotations.find((a) => a.id === id)
+      if (annotation) setEditing({ annotation, focusNote: false })
+    },
+    [annotations],
+  )
+
+  const showAnnotation = async (annotation: Annotation) => {
+    const { anchor, page: to } = annotation
+    const y = anchor
+      ? await yOfOffset(doc, to, anchor.start.offset).catch(() => 0)
+      : (annotation.point?.y ?? 0)
+    jump(to, y)
+  }
+
+  const deleteAnnotation = (annotation: Annotation) => {
+    void removeAnnotation(annotation.id)
+    // Uma nota solta abandonada em branco some sem alarde.
+    const isBlank = !annotation.anchor && !annotation.note.trim()
+    setUndo(isBlank ? null : annotation)
+  }
+
+  useEffect(() => {
+    if (!undo) return
+    const timer = setTimeout(() => setUndo(null), UNDO_TIME)
+    return () => clearTimeout(timer)
+  }, [undo])
 
   const next = (direction: 1 | -1) => {
     if (prefs.flow === 'scroll') view.current?.advance(direction)
@@ -163,7 +261,14 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
     if (!prefs.seenReaderHint) setPrefs({ seenReaderHint: true })
   }
 
-  const onTap = (zone: TapZone) => {
+  const onTap = (zone: TapZone, { x, y }: TapPoint) => {
+    if (isPlacingNote) {
+      const at = pagePointAt(stage.current!, x, y)
+      if (at) void placeNote(at)
+      return
+    }
+    const id = highlightAt(stage.current!, x, y)
+    if (id) return openAnnotation(id)
     if (showControls || zone === 'center') toggleControls()
     else next(zone === 'left' ? -1 : 1)
   }
@@ -196,9 +301,15 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
       s: () => togglePanel('outline'),
       g: () => togglePanel('goto'),
       a: () => togglePanel('appearance'),
+      n: () => togglePanel('notes'),
+      b: () => void toggleBookmark(book.id, page),
       m: toggleControls,
       f: toggleFullscreen,
-      Escape: () => (panel ? setPanel(null) : setShowControls(false)),
+      Escape: () => {
+        if (isPlacingNote) setIsPlacingNote(false)
+        else if (panel) setPanel(null)
+        else setShowControls(false)
+      },
     }
     const action = actions[e.key.length === 1 ? e.key.toLowerCase() : e.key]
     if (!action) return
@@ -233,6 +344,38 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
             setPanel(null)
             setShowControls(false)
           }
+        }}
+      />
+    )
+  } else if (panel === 'notes') {
+    const closeOnPhone = () => {
+      if (isWide) return
+      setPanel(null)
+      setShowControls(false)
+    }
+    panelContent = (
+      <NotesPanel
+        annotations={annotations}
+        chapterOf={chapterOf}
+        onSelect={(annotation) => {
+          void showAnnotation(annotation)
+          closeOnPhone()
+        }}
+        onEdit={(annotation) => {
+          if (!isWide) setPanel(null)
+          setEditing({ annotation, focusNote: false })
+        }}
+        onAddNote={() => {
+          setIsPlacingNote(true)
+          closeOnPhone()
+        }}
+        onExport={() => {
+          const markdown = annotationsToMarkdown(
+            book,
+            [...annotations].sort(compareAnnotations),
+            chapterOf,
+          )
+          void saveFile(`${safeFileName(book.title)}.md`, markdown, 'text/markdown')
         }}
       />
     )
@@ -293,6 +436,8 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
               onMove={onMove}
               onTurn={turn}
               onTap={onTap}
+              annotations={annotationsByPage}
+              onOpenAnnotation={openAnnotation}
             />
           )}
         </div>
@@ -327,21 +472,41 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
           </div>
         )}
 
-        {origin && (
+        {(origin || undo) && (
           <div
-            className={`absolute inset-x-0 z-10 flex justify-center transition-[bottom] ${showControls ? 'bottom-[calc(10rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(2.25rem+env(safe-area-inset-bottom))]'}`}
+            className={`pointer-events-none absolute inset-x-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto transition-[bottom] ${showControls ? 'bottom-[calc(10rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(2.25rem+env(safe-area-inset-bottom))]'}`}
           >
-            <button
-              type="button"
-              className={`${quietButton} border border-line bg-surface px-4 shadow-md`}
-              onClick={() => {
-                goTo(origin.point)
-                setOrigin(null)
-              }}
-            >
-              <Undo2 aria-hidden className="size-5" />
-              Voltar à página {origin.point.page}
-            </button>
+            {undo && (
+              <div
+                role="status"
+                className="flex items-center rounded-lg border border-line bg-surface pl-4 shadow-md"
+              >
+                {undo.anchor ? 'Destaque excluído' : 'Nota excluída'}
+                <button
+                  type="button"
+                  className={`${quietButton} px-4 text-accent`}
+                  onClick={() => {
+                    void restoreAnnotation(undo.id)
+                    setUndo(null)
+                  }}
+                >
+                  Desfazer
+                </button>
+              </div>
+            )}
+            {origin && (
+              <button
+                type="button"
+                className={`${quietButton} border border-line bg-surface px-4 shadow-md`}
+                onClick={() => {
+                  goTo(origin.point)
+                  setOrigin(null)
+                }}
+              >
+                <Undo2 aria-hidden className="size-5" />
+                Voltar à página {origin.point.page}
+              </button>
+            )}
           </div>
         )}
 
@@ -367,8 +532,46 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
           >
             <ArrowLeft aria-hidden />
           </button>
-          <h1 className="min-w-0 flex-1 truncate pr-3 font-serif">{book.title}</h1>
+          <h1 className="min-w-0 flex-1 truncate pr-13 font-serif">{book.title}</h1>
         </header>
+
+        <button
+          type="button"
+          aria-label="Marcar esta página"
+          aria-pressed={isBookmarked}
+          className={`absolute top-0 right-1 z-30 flex h-13 w-12 justify-center ${showControls ? 'items-center' : 'items-start'}`}
+          onClick={() => void toggleBookmark(book.id, page)}
+        >
+          <Bookmark
+            aria-hidden
+            className={`size-7 ${isBookmarked ? 'fill-accent text-accent' : 'text-muted'} ${showControls ? '' : `-mt-1 ${isBookmarked ? '' : 'opacity-40'}`}`}
+          />
+        </button>
+
+        {isPlacingNote && (
+          <div
+            role="status"
+            className="absolute inset-x-3 top-3 z-40 mx-auto flex max-w-md flex-col gap-1 rounded-xl border border-line bg-surface p-2 shadow-lg"
+          >
+            <p className="px-2 pt-1">Toque no ponto da página em que a nota deve ficar.</p>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                className={`${quietButton} px-3`}
+                onClick={() => setIsPlacingNote(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className={`${quietButton} px-3 text-accent`}
+                onClick={() => void placeNote({ page, point: { x: 0.92, y: 0.05 } })}
+              >
+                Pôr no alto da página
+              </button>
+            </div>
+          </div>
+        )}
 
         {showControls && !prefs.seenReaderHint && (
           <p className="pointer-events-none absolute inset-x-6 top-1/3 z-10 mx-auto max-w-xs rounded-xl border border-line bg-surface p-4 text-center text-pretty shadow-lg">
@@ -383,25 +586,41 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
           className={`absolute inset-x-0 bottom-0 z-20 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] transition-opacity duration-150 ${showControls ? '' : 'opacity-0'}`}
         >
           <PageSlider page={page} pageCount={pageCount} chapterOf={chapterOf} onJump={jump} />
-          <div className="mx-auto grid max-w-lg grid-cols-3 px-2 pb-2">
+          <div className="mx-auto grid max-w-lg grid-cols-4 px-2 pb-1">
             <button type="button" className={barButton} onClick={() => togglePanel('outline')}>
               <List aria-hidden className="size-5 shrink-0" />
               Sumário
+            </button>
+            <button type="button" className={barButton} onClick={() => togglePanel('notes')}>
+              <NotebookPen aria-hidden className="size-5 shrink-0" />
+              Notas
             </button>
             <button type="button" className={barButton} onClick={() => togglePanel('goto')}>
               <Hash aria-hidden className="size-5 shrink-0" />
               Página
             </button>
             <button type="button" className={barButton} onClick={() => togglePanel('appearance')}>
-              <ALargeSmall aria-hidden className="size-6 shrink-0" />
+              <ALargeSmall aria-hidden className="size-5 shrink-0" />
               Aparência
             </button>
           </div>
         </nav>
 
-        <SelectionBar />
+        <SelectionBar
+          onHighlight={(range, color) => void highlight(range, color, false)}
+          onNote={(range) => void highlight(range, prefs.highlightColor, true)}
+        />
       </main>
 
+      {editing && (
+        <AnnotationSheet
+          key={editing.annotation.id}
+          annotation={editing.annotation}
+          focusNote={editing.focusNote}
+          onDelete={deleteAnnotation}
+          onClose={() => setEditing(null)}
+        />
+      )}
       {panel === 'goto' && (
         <GoToPage
           pageCount={pageCount}

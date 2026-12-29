@@ -25,7 +25,7 @@ export function GoToPage({ pageCount, onGo, onClose }: GoToPageProps) {
         <label className="flex-1 text-sm text-muted">
           Página de 1 a {pageCount}
           <input
-            autoFocus
+            data-autofocus
             inputMode="numeric"
             autoComplete="off"
             className="mt-1.5 min-h-11 w-full rounded-lg border border-line bg-bg px-3 text-lg text-ink tabular-nums"

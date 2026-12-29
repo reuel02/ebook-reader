@@ -1,54 +1,104 @@
-import { Check, Copy } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { primaryButton } from '@/ui/buttons'
+import { Check, Copy, StickyNote } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import type { HighlightColor } from '@/data/schema'
+import { iconButton } from '@/ui/buttons'
+import { ColorPicker } from './ColorPicker'
 
-function selectedText(): string {
+interface SelectionBarProps {
+  onHighlight: (range: Range, color: HighlightColor) => void
+  onNote: (range: Range) => void
+}
+
+function selectedRange(): Range | null {
   const selection = document.getSelection()
-  if (!selection || selection.isCollapsed) return ''
-  const node = selection.anchorNode
-  const element = node instanceof Element ? node : node?.parentElement
-  return element?.closest('.textLayer') ? selection.toString().trim() : ''
+  if (!selection || selection.isCollapsed || !selection.toString().trim()) return null
+  const range = selection.getRangeAt(0)
+  const node = range.startContainer
+  const element = node instanceof Element ? node : node.parentElement
+  return element?.closest('.textLayer') ? range.cloneRange() : null
 }
 
 /**
  * Ações para o texto selecionado. Fica fixa embaixo porque, no celular, o menu
  * do sistema aparece junto da seleção e não pode ser desligado.
  */
-export function SelectionBar() {
-  const [text, setText] = useState('')
+export function SelectionBar({ onHighlight, onNote }: SelectionBarProps) {
+  const [range, setRange] = useState<Range | null>(null)
   const [copied, setCopied] = useState(false)
+  // O iPhone desfaz a seleção no meio do toque; a barra precisa durar até o clique.
+  const isPressed = useRef(false)
 
   useEffect(() => {
     const update = () => {
-      setText(selectedText())
+      if (isPressed.current) return
+      setRange(selectedRange())
       setCopied(false)
     }
-    document.addEventListener('selectionchange', update)
-    return () => document.removeEventListener('selectionchange', update)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const release = () => {
+      if (!isPressed.current) return
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        isPressed.current = false
+        if (!selectedRange()) setRange(null)
+      }, 400)
+    }
+    const controller = new AbortController()
+    const { signal } = controller
+    document.addEventListener('selectionchange', update, { signal })
+    document.addEventListener('pointerup', release, { signal })
+    document.addEventListener('pointercancel', release, { signal })
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
   }, [])
 
-  if (!text) return null
+  if (!range) return null
+
+  const finish = (action: (range: Range) => void) => {
+    action(range)
+    isPressed.current = false
+    document.getSelection()?.removeAllRanges()
+    setRange(null)
+  }
+
   return (
     <div
       role="toolbar"
       aria-label="Texto selecionado"
-      className="absolute inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-md items-center gap-3 rounded-xl border border-line bg-surface p-2 pl-4 shadow-lg select-none"
-      // Tocar na barra não pode desfazer a seleção.
-      onPointerDown={(e) => e.preventDefault()}
+      className="absolute inset-x-2 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 mx-auto flex w-fit items-center rounded-xl border border-line bg-surface p-1 shadow-lg select-none"
+      onPointerDown={(e) => {
+        // Tocar na barra não pode desfazer a seleção.
+        e.preventDefault()
+        isPressed.current = true
+      }}
     >
-      <p className="min-w-0 flex-1 truncate font-serif">{text}</p>
+      <ColorPicker
+        action="Destacar em"
+        onPick={(color) => finish((r) => onHighlight(r, color))}
+      />
+      <span aria-hidden className="mx-1 h-6 w-px bg-line" />
       <button
         type="button"
-        className={primaryButton}
+        className={iconButton}
+        aria-label="Anotar"
+        onClick={() => finish(onNote)}
+      >
+        <StickyNote aria-hidden className="size-5" />
+      </button>
+      <button
+        type="button"
+        className={iconButton}
+        aria-label={copied ? 'Copiado' : 'Copiar'}
         onClick={() => {
-          navigator.clipboard.writeText(text).then(
+          navigator.clipboard.writeText(range.toString().trim()).then(
             () => setCopied(true),
             () => {},
           )
         }}
       >
         {copied ? <Check aria-hidden className="size-5" /> : <Copy aria-hidden className="size-5" />}
-        {copied ? 'Copiado' : 'Copiar'}
       </button>
     </div>
   )

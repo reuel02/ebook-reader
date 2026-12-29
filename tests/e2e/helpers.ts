@@ -63,3 +63,15 @@ export async function expectSavedPage(page: Page, n: number) {
     )
     .toBe(n)
 }
+
+export const panelButton = (page: Page, name: string) =>
+  page.getByRole('navigation', { name: 'Controles de leitura' }).getByRole('button', { name })
+
+export async function goToPage(page: Page, n: number) {
+  await hideControls(page)
+  await panelButton(page, 'Página').click()
+  const input = page.getByLabel(/Página de 1 a/)
+  await expect(input).toBeFocused()
+  await input.fill(String(n))
+  await page.getByRole('button', { name: 'Ir', exact: true }).click()
+}

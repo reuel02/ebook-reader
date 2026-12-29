@@ -28,6 +28,8 @@ export function ScrollView({
   page,
   onMove,
   onTap,
+  annotations,
+  onOpenAnnotation,
 }: ViewProps) {
   const root = useRef<HTMLDivElement>(null)
   const point = useRef<ReadingPoint>(target)
@@ -135,6 +137,8 @@ export function ScrollView({
                 hasText={hasText}
                 delay={80}
                 onMargins={onMargins}
+                annotations={annotations.get(n)}
+                onOpenAnnotation={onOpenAnnotation}
               />
             </div>
           )

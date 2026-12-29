@@ -21,7 +21,7 @@ livros reais no repositório: ele é público.
 ## Estrutura
 
 - `src/core`: lógica sem React (PDF, texto, medidas). As funções puras têm teste unitário.
-- `src/data`: Dexie. `schema.ts` é o modelo de dados; `books.ts` e `positions.ts`, as operações.
+- `src/data`: Dexie. `schema.ts` é o modelo de dados; os demais arquivos, as operações.
 - `src/features`: telas (`library`, `reader`, `settings`).
 - `src/app`: rotas e integração com a plataforma. `src/ui`: componentes comuns.
 
@@ -36,6 +36,14 @@ livros reais no repositório: ele é público.
   resultado, inclusive por atualização do PDF.js? Aumente `EXTRACTION_VERSION`.
   Limpeza e refluxo (fase 3) ficam numa camada acima, nunca nele.
 - **Posição de leitura:** página + altura relativa + posição no texto canônico.
+- **Âncoras** (`core/text/anchor.ts`): intervalo no texto canônico + trecho +
+  contexto. Se o texto da página mudar, o trecho é procurado de novo.
+- **Destaques na tela** (`features/reader/highlights.ts`): medidos na camada de
+  texto invisível e pintados em porcentagem da página, então o zoom não os refaz.
+  `runs[i]` da camada corresponde ao trecho `i` do texto canônico.
+- **Backup** (`data/backup.ts`): junta, nunca substitui. Vale o registro mais
+  recente; o que foi excluído aqui volta, menos livros. Campo novo num registro
+  sincronizado precisa entrar também na conferência desse arquivo.
 - **PDF.js:** sempre a versão `legacy` (a padrão exige Safari muito recente), lida
   aos pedaços do Blob. O desenho fica na thread principal; o modo em worker do
   PDF.js 6.5 é novo e não foi testado no iPhone.
@@ -53,14 +61,15 @@ livros reais no repositório: ele é público.
 
 - Cores só pelos tokens de `index.css`, válidos nos três temas. Exceções: a fita
   da capa e as amostras do seletor de tema.
+- Em `Sheet`, use `data-autofocus` no lugar de `autoFocus`.
 - Áreas de toque de no mínimo 44px (`min-h-11`) e respeito às safe areas.
 - O tema é aplicado antes da pintura por `public/theme.js`; mantenha-o igual a
   `features/settings/prefs.ts`.
 
 ## Fases
 
-1. Base de leitura: **pronta, aguardando aprovação**
-2. Marcações, painel, exportação e backup em JSON
+1. Base de leitura: pronta
+2. Marcações, painel, exportação e backup em JSON: **pronta, aguardando aprovação**
 3. Modo texto
 4. Nuvem (Supabase, login com e-mail e senha). Limite do plano gratuito: 50 MB por arquivo, 1 GB no total
 5. Busca no livro, coleções, estatísticas e polimento

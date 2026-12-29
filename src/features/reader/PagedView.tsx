@@ -24,6 +24,8 @@ export function PagedView({
   onMove,
   onTurn,
   onTap,
+  annotations,
+  onOpenAnnotation,
 }: ViewProps) {
   const root = useRef<HTMLDivElement>(null)
   const track = useRef<HTMLDivElement>(null)
@@ -136,6 +138,8 @@ export function PagedView({
                   priority={n === page ? 0 : n > page ? 1 : 2}
                   hasText={hasText}
                   onMargins={onMargins}
+                  annotations={annotations.get(n)}
+                  onOpenAnnotation={onOpenAnnotation}
                 />
               </div>
             </div>

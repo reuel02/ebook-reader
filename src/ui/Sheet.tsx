@@ -11,6 +11,7 @@ interface SheetProps {
 /**
  * Painel modal: sobe de baixo no celular e fica centralizado em telas largas.
  * O <dialog> nativo cuida do foco, da tecla Esc e de travar o resto da página.
+ * Marque com `data-autofocus` o campo que deve receber o foco ao abrir.
  */
 export function Sheet({ title, onClose, children }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -19,6 +20,8 @@ export function Sheet({ title, onClose, children }: SheetProps) {
   useEffect(() => {
     const dialog = ref.current!
     if (!dialog.open) dialog.showModal()
+    // O autoFocus do React age antes de o painel abrir e se perde.
+    dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus()
     return () => dialog.close()
   }, [])
 

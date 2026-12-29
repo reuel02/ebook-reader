@@ -11,10 +11,16 @@ const LONG_PRESS = 350
 
 export type TapZone = 'left' | 'center' | 'right'
 
+/** Ponto do toque, em coordenadas da tela. */
+export interface TapPoint {
+  x: number
+  y: number
+}
+
 interface GestureOptions {
   zoom: number
   onZoom: (zoom: number) => void
-  onTap: (zone: TapZone) => void
+  onTap: (zone: TapZone, point: TapPoint) => void
   /** Permite arrastar a página para o lado. Ausente na rolagem contínua. */
   swipe?: {
     enabled: boolean
@@ -132,11 +138,16 @@ export function useGestures(root: RefObject<HTMLElement | null>, options: Gestur
       'click',
       (e) => {
         if (e.timeStamp < suppressTapUntil || selectedOnPress || hasSelection()) return
+        // Botões sobre a página, como as notas soltas, cuidam do próprio toque.
+        if ((e.target as Element).closest('button')) return
         const bounds = element.getBoundingClientRect()
         const x = (e.clientX - bounds.left) / bounds.width
         // Com mouse, a faixa lateral é menor para não atrapalhar a seleção.
         const edge = pointerType === 'mouse' ? 0.12 : 0.28
-        emitTap(x < edge ? 'left' : x > 1 - edge ? 'right' : 'center')
+        emitTap(x < edge ? 'left' : x > 1 - edge ? 'right' : 'center', {
+          x: e.clientX,
+          y: e.clientY,
+        })
       },
       { signal },
     )

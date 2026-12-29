@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { Fit } from '@/core/reader/layout'
+import type { HighlightColor } from '@/data/schema'
 
 export type Theme = 'light' | 'sepia' | 'dark'
 
@@ -12,6 +13,8 @@ export interface Prefs {
   cropMargins: boolean
   keepAwake: boolean
   sort: 'recent' | 'title' | 'progress'
+  /** Última cor usada; é a cor de quem toca direto em "Anotar". */
+  highlightColor: HighlightColor
   /** Já viu a dica de como mostrar os controles. */
   seenReaderHint: boolean
 }
@@ -32,6 +35,7 @@ function read(): Prefs {
     cropMargins: false,
     keepAwake: true,
     sort: 'recent',
+    highlightColor: 'yellow',
     seenReaderHint: false,
   }
   try {

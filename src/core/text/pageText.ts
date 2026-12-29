@@ -48,3 +48,8 @@ export function offsetAtY(
   }
   return null
 }
+
+/** Índice do trecho que contém uma posição do texto; -1 se não houver trechos. */
+export function runAtOffset(index: PageTextIndex, offset: number): number {
+  return index.starts.findLastIndex((start) => start <= offset)
+}

@@ -1,6 +1,6 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { TextContent, TextItem } from 'pdfjs-dist/types/src/display/api'
-import { buildPageText, offsetAtY, type PageTextIndex } from '@/core/text/pageText'
+import { buildPageText, offsetAtY, runAtOffset, type PageTextIndex } from '@/core/text/pageText'
 
 export interface PageContent {
   content: TextContent
@@ -56,4 +56,14 @@ export async function textOffsetAt(
 ): Promise<number | null> {
   const { runs, index, bottoms } = await loadPageContent(doc, pageNumber)
   return offsetAtY(runs, index, bottoms, y)
+}
+
+/** Altura, de 0 a 1, da linha em que uma posição do texto está. */
+export async function yOfOffset(
+  doc: PDFDocumentProxy,
+  pageNumber: number,
+  offset: number,
+): Promise<number> {
+  const { index, bottoms } = await loadPageContent(doc, pageNumber)
+  return Math.max(0, bottoms[runAtOffset(index, offset)] ?? 0)
 }

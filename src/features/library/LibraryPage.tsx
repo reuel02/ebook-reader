@@ -10,6 +10,7 @@ import { setPrefs, usePrefs } from '@/features/settings/prefs'
 import { db } from '@/data/db'
 import type { Book, BookStatus } from '@/data/schema'
 import { iconButton, primaryButton } from '@/ui/buttons'
+import { BackupSection } from './BackupSection'
 import { BookSheet } from './BookSheet'
 import { Cover } from './Cover'
 import { formatBytes } from './format'
@@ -174,6 +175,8 @@ export function LibraryPage() {
           </p>
         </div>
       )}
+
+      {library && <BackupSection canExport={!isEmpty} />}
 
       {library && !isEmpty && (
         <button

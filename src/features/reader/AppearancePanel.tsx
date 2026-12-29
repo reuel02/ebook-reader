@@ -22,6 +22,8 @@ const shortcuts = [
   ['+ − 0', 'Zoom'],
   ['S', 'Sumário'],
   ['G', 'Ir para a página'],
+  ['N', 'Notas e destaques'],
+  ['B', 'Marcar a página'],
   ['A', 'Aparência'],
   ['M', 'Mostrar controles'],
   ['F', 'Tela cheia'],

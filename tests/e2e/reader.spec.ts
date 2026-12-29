@@ -3,20 +3,12 @@ import {
   expectPage,
   expectRendered,
   expectSavedPage,
+  goToPage,
   hideControls,
+  panelButton,
   startReading,
   tapAt,
 } from './helpers'
-
-const panelButton = (page: Page, name: string) =>
-  page.getByRole('navigation', { name: 'Controles de leitura' }).getByRole('button', { name })
-
-async function goToPage(page: Page, n: number) {
-  await hideControls(page)
-  await panelButton(page, 'Página').click()
-  await page.getByLabel(/Página de 1 a/).fill(String(n))
-  await page.getByRole('button', { name: 'Ir', exact: true }).click()
-}
 
 /** Simula os dedos na tela; o Playwright só oferece o toque simples. */
 async function touch(page: Page, type: string, points: [number, number][]) {
@@ -179,7 +171,7 @@ test('seleciona e copia texto, e tocar fora só desfaz a seleção', async ({
     .first()
   await run.evaluate((el) => document.getSelection()!.selectAllChildren(el))
   const bar = page.getByRole('toolbar', { name: 'Texto selecionado' })
-  await expect(bar).toContainText('Romance, página 1')
+  await expect(bar).toBeVisible()
   if (browserName === 'chromium') {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     await bar.getByRole('button', { name: 'Copiar' }).click()

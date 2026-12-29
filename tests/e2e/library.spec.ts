@@ -35,7 +35,7 @@ test('edita, busca, ordena e exclui', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Título' }).fill('Água Viva')
   await page.getByRole('textbox', { name: 'Autor' }).fill('Clarice Lispector')
   await page.getByText('Concluído', { exact: true }).click()
-  await page.getByRole('button', { name: 'Salvar' }).click()
+  await page.getByRole('button', { name: 'Salvar', exact: true }).click()
   await expect(books.getByRole('link', { name: 'Água Viva' })).toBeVisible()
   await expect(books).toContainText('Concluído')
 

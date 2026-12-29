@@ -26,8 +26,8 @@ export function BookSheet({ book, onClose }: { book: Book; onClose: () => void }
       <Sheet title="Excluir este livro?" onClose={onClose}>
         <div className="flex flex-col gap-4 p-4">
           <p className="text-pretty">
-            O PDF de <strong>{book.title}</strong> será apagado deste aparelho. Seu progresso fica
-            guardado: se você adicionar o mesmo arquivo de novo, volta ao ponto em que estava.
+            O PDF de <strong>{book.title}</strong> será apagado deste aparelho. Seu progresso e suas
+            anotações ficam guardados e voltam se você adicionar o mesmo arquivo de novo.
           </p>
           <div className="grid grid-cols-2 gap-3">
             <button type="button" className={secondaryButton} onClick={() => setConfirming(false)}>

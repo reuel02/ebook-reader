@@ -1,8 +1,8 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { Ref } from 'react'
 import type { Area, Fit } from '@/core/reader/layout'
-import type { Margins } from '@/data/schema'
-import type { TapZone } from './useGestures'
+import type { Annotation, Margins } from '@/data/schema'
+import type { TapPoint, TapZone } from './useGestures'
 
 /** Altura da linha de leitura na tela: a posição salva é a do texto que está nela. */
 export const READ_LINE = 0.3
@@ -39,5 +39,7 @@ export interface ViewProps {
   /** Posição mudou por rolagem. */
   onMove: (point: ReadingPoint) => void
   onTurn: (direction: 1 | -1) => void
-  onTap: (zone: TapZone) => void
+  onTap: (zone: TapZone, point: TapPoint) => void
+  annotations: ReadonlyMap<number, Annotation[]>
+  onOpenAnnotation: (id: string) => void
 }
