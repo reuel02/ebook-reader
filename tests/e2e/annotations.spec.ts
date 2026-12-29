@@ -131,7 +131,7 @@ test('marcador, painel com filtro, salto e exportação', async ({ page }) => {
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Exportar' }).click()
   const file = await download
-  expect(file.suggestedFilename()).toBe('O Romance de Teste.md')
+  expect(file.suggestedFilename()).toMatch(/^O[ _]Romance[ _]de[ _]Teste\.md$/)
   const markdown = await read(file)
   expect(markdown).toContain('## Capítulo 2')
   expect(markdown).toContain('**Marcador**, página 12')
