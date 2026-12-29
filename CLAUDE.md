@@ -1,0 +1,66 @@
+# Marginália
+
+Leitor pessoal de livros em PDF: PWA offline-first, em português do Brasil. Uso
+principal no iPhone (app instalado), também no computador. Código, textos,
+commits e comentários em português; nomes de código em inglês.
+
+## Comandos
+
+| Comando | O que faz |
+|---|---|
+| `npm run dev` | Servidor de desenvolvimento |
+| `npm run check` | Lint, typecheck, testes unitários e build |
+| `npm run build && npm run e2e` | Testes de navegador, sobre o build (`-- --project=celular` ou `desktop`) |
+| `node scripts/icons.mjs` | Refaz os PNGs a partir de `public/icon.svg` |
+
+O projeto `webkit` do Playwright (motor do Safari) só roda no CI. Ele não
+substitui o teste em um iPhone real. Os PDFs de teste são gerados em
+`tests/.fixtures`; apague a pasta se mudar `tests/e2e/fixtures.ts`. Nunca coloque
+livros reais no repositório: ele é público.
+
+## Estrutura
+
+- `src/core`: lógica sem React (PDF, texto, medidas). As funções puras têm teste unitário.
+- `src/data`: Dexie. `schema.ts` é o modelo de dados; `books.ts` e `positions.ts`, as operações.
+- `src/features`: telas (`library`, `reader`, `settings`).
+- `src/app`: rotas e integração com a plataforma. `src/ui`: componentes comuns.
+
+## Decisões de arquitetura
+
+- **Sincronização:** todo registro sincronizável é gravado por `saveSynced`, que
+  atualiza `updatedAt` e marca a linha em `dirty`. Exclusão é sempre lógica
+  (`deletedAt`). Tabelas "só neste aparelho" não passam por isso.
+- **ID do livro vem do hash do arquivo**, então o mesmo PDF em dois aparelhos é o
+  mesmo registro. Readicionar um livro excluído traz de volta progresso e notas.
+- **Texto canônico** (`core/text/pageText.ts`): base das âncoras. Mudou o
+  resultado, inclusive por atualização do PDF.js? Aumente `EXTRACTION_VERSION`.
+  Limpeza e refluxo (fase 3) ficam numa camada acima, nunca nele.
+- **Posição de leitura:** página + altura relativa + posição no texto canônico.
+- **PDF.js:** sempre a versão `legacy` (a padrão exige Safari muito recente), lida
+  aos pedaços do Blob. O desenho fica na thread principal; o modo em worker do
+  PDF.js 6.5 é novo e não foi testado no iPhone.
+- **Memória:** só a página atual e as vizinhas têm canvas, com limite de pixels
+  (`maxCanvasPixels`). Ao descartar um canvas, chame `releaseCanvas`.
+- **Reabertura:** no iPhone o app instalado sempre abre em `/`; `app/lastBook.ts`
+  leva de volta ao livro que estava aberto.
+- **Service worker** em modo `prompt`: atualização nunca interrompe a leitura.
+- **CSP** em `vercel.json`, aplicada também no `vite preview`. Ao usar um serviço
+  externo, libere o endereço lá.
+- **TypeScript 6**, porque o `typescript-eslint` ainda não aceita o 7.
+- **`@playwright/test` fixo em 1.63.0**, a versão do navegador do ambiente de nuvem.
+
+## Convenções
+
+- Cores só pelos tokens de `index.css`, válidos nos três temas. Exceções: a fita
+  da capa e as amostras do seletor de tema.
+- Áreas de toque de no mínimo 44px (`min-h-11`) e respeito às safe areas.
+- O tema é aplicado antes da pintura por `public/theme.js`; mantenha-o igual a
+  `features/settings/prefs.ts`.
+
+## Fases
+
+1. Base de leitura: **pronta, aguardando aprovação**
+2. Marcações, painel, exportação e backup em JSON
+3. Modo texto
+4. Nuvem (Supabase, login com e-mail e senha). Limite do plano gratuito: 50 MB por arquivo, 1 GB no total
+5. Busca no livro, coleções, estatísticas e polimento

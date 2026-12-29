@@ -1,0 +1,205 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/literata/wght.css';
+@import '@fontsource-variable/atkinson-hyperlegible-next/wght.css';
+
+:root {
+  --bg: #f4f5f2;
+  --surface: #ffffff;
+  --ink: #1c2321;
+  --muted: #56615d;
+  --line: #d9ddd8;
+  --accent: #8e2a3c;
+  --on-accent: #ffffff;
+  --page: #ffffff;
+  --selection: rgb(142 42 60 / 0.28);
+  color-scheme: light;
+}
+
+[data-theme='sepia'] {
+  --bg: #efe4cd;
+  --surface: #f7efdd;
+  --ink: #3a2e1f;
+  --muted: #69583f;
+  --line: #d8c8a8;
+  --page: #f5e9d0;
+}
+
+[data-theme='dark'] {
+  --bg: #141817;
+  --surface: #1e2422;
+  --ink: #dde2de;
+  --muted: #9aa49f;
+  --line: #353e3a;
+  --accent: #e592a1;
+  --on-accent: #2a0d13;
+  --page: #1f1f1f;
+  --selection: rgb(229 146 161 / 0.38);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-page: var(--page);
+  --font-sans: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+  --font-serif: 'Literata Variable', Georgia, serif;
+}
+
+@layer base {
+  html {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100dvh;
+    overscroll-behavior: none;
+  }
+
+  button,
+  [role='button'],
+  select {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  button:disabled {
+    cursor: default;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  dialog {
+    color: inherit;
+  }
+}
+
+/* ---------- Página do PDF ---------- */
+
+.page-frame {
+  position: relative;
+  overflow: hidden;
+  background: var(--page);
+}
+
+.page-canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+[data-theme='sepia'] .page-canvas {
+  mix-blend-mode: multiply;
+}
+
+/* Branco vira #1f1f1f, a mesma cor de --page; o giro preserva os matizes. */
+[data-theme='dark'] .page-canvas {
+  filter: invert(0.88) hue-rotate(180deg);
+}
+
+/* Texto invisível sobre a página, só para seleção. Baseado em pdf_viewer.css
+   do PDF.js (Mozilla, licença Apache 2.0). */
+.textLayer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  letter-spacing: normal;
+  word-spacing: normal;
+  transform-origin: 0 0;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.textLayer[data-main-rotation='90'] {
+  transform: rotate(90deg) translateY(-100%);
+}
+
+.textLayer[data-main-rotation='180'] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+
+.textLayer[data-main-rotation='270'] {
+  transform: rotate(270deg) translateX(-100%);
+}
+
+.textLayer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.textLayer > span {
+  z-index: 1;
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.textLayer ::selection {
+  background: var(--selection);
+  color: transparent;
+}
+
+.textLayer br::selection {
+  background: transparent;
+}
+
+.textLayer .endOfContent {
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  display: block;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.textLayer.selecting .endOfContent {
+  top: 0;
+}
+
+/* ---------- Painéis ---------- */
+
+dialog.sheet::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.sheet[open] {
+    animation: sheet-in 180ms ease-out;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}

@@ -1,0 +1,13 @@
+node_modules
+dist
+coverage
+test-results
+playwright-report
+tests/.fixtures
+.env
+.env.*
+!.env.example
+.vercel
+*.local
+.DS_Store
+public/pdfjs
