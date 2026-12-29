@@ -56,5 +56,8 @@ export function importErrorMessage(error: unknown): string {
   if (/quota/i.test(name)) {
     return 'Não há espaço neste aparelho. Exclua algum livro ou libere espaço e tente de novo.'
   }
+  if (/blob/i.test(name)) {
+    return 'O navegador não guarda livros em aba privada. Abra o app numa aba normal.'
+  }
   return 'Não foi possível guardar este livro. Tente de novo.'
 }

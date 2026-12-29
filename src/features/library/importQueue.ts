@@ -72,6 +72,7 @@ async function run() {
         })
       }
     } catch (error) {
+      console.error('Falha ao importar', error)
       patch(id, { status: 'error', message: importErrorMessage(error) })
     }
   }

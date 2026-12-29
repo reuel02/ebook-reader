@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './test'
 import {
   expectPage,
   expectRendered,
@@ -158,7 +158,7 @@ test('troca o tema e lembra a escolha', async ({ page }) => {
 
 test('corta as margens sem perder a página', async ({ page }) => {
   await startReading(page)
-  const canvas = page.getByRole('group', { name: 'Página 1', exact: true }).locator('canvas')
+  const canvas = page.getByRole('group', { name: 'Página 1', exact: true }).locator('.page-canvas')
   const before = (await canvas.boundingBox())!.width
   await hideControls(page)
   await panelButton(page, 'Aparência').click()

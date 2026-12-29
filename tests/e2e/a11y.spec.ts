@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './test'
 import { addBooks, openBook } from './helpers'
 
 async function expectAccessible(page: Page) {

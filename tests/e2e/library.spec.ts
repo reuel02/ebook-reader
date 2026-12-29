@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './test'
 import { addBooks, expectRendered, openBook } from './helpers'
 
 test.beforeEach(({ page }) => page.goto('/'))
@@ -91,4 +91,16 @@ test('funciona sem internet depois da primeira visita', async ({ page, context, 
   await openBook(page, 'O Romance de Teste')
   await page.reload()
   await expectRendered(page, 1)
+})
+
+test('explica por que a aba privada do Safari não serve', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'webkit', 'limite só do Safari')
+  const page = await browser.newPage()
+  page.on('console', (message) => console.log(`[privada] ${message.text()}`))
+  await page.goto('/')
+  await addBooks(page, 'curto')
+  await expect(page.getByRole('status', { name: 'Livros sendo adicionados' })).toContainText(
+    'aba privada',
+  )
+  await page.close()
 })
