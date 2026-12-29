@@ -21,6 +21,8 @@ interface GestureOptions {
   zoom: number
   onZoom: (zoom: number) => void
   onTap: (zone: TapZone, point: TapPoint) => void
+  /** Pinça onde não há página para ampliar: recebe a escala quando ela termina. */
+  onPinch?: (scale: number) => void
   /** Permite arrastar a página para o lado. Ausente na rolagem contínua. */
   swipe?: {
     enabled: boolean
@@ -44,6 +46,7 @@ export function useGestures(root: RefObject<HTMLElement | null>, options: Gestur
   const emitZoom = useEffectEvent(options.onZoom)
   const currentZoom = useEffectEvent(() => zoom)
   const swipe = useEffectEvent(() => options.swipe)
+  const emitPinch = useEffectEvent((scale: number) => options.onPinch?.(scale))
 
   useEffect(() => {
     const element = root.current!
@@ -58,6 +61,8 @@ export function useGestures(root: RefObject<HTMLElement | null>, options: Gestur
     let selectedOnPress = false
     let pointerType = 'mouse'
     let pinch: PinchState | undefined
+    /** Distância entre os dedos na pinça sem página, no início e agora. */
+    let spread: { from: number; to: number } | undefined
 
     element.addEventListener(
       'pointerdown',
@@ -77,6 +82,8 @@ export function useGestures(root: RefObject<HTMLElement | null>, options: Gestur
           e.preventDefault()
           pinch = startPinch(element, e.touches, currentZoom())
           state = pinch ? 'pinch' : 'ignore'
+          const { distance } = middle(e.touches)
+          spread = pinch ? undefined : { from: distance, to: distance }
           return
         }
         if (e.touches.length > 2) return
@@ -97,6 +104,11 @@ export function useGestures(root: RefObject<HTMLElement | null>, options: Gestur
           movePinch(pinch, e.touches)
           return
         }
+        if (spread && e.touches.length >= 2) {
+          e.preventDefault()
+          spread.to = middle(e.touches).distance
+          return
+        }
         const touch = e.touches[0]!
         const dx = touch.clientX - startX
         const dy = touch.clientY - startY
@@ -114,6 +126,12 @@ export function useGestures(root: RefObject<HTMLElement | null>, options: Gestur
     )
 
     const onTouchEnd = (e: TouchEvent) => {
+      if (spread) {
+        const scale = spread.to / Math.max(1, spread.from)
+        spread = undefined
+        suppressTapUntil = e.timeStamp + 400
+        if (e.type === 'touchend') emitPinch(scale)
+      }
       if (state === 'pinch' && pinch) {
         const finished = pinch
         pinch = undefined

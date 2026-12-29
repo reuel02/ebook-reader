@@ -3,12 +3,14 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { rememberOpenBook } from '@/app/lastBook'
 import { openPdf, PdfError, type OpenPdf } from '@/core/pdf/document'
+import { EXTRACTION_VERSION } from '@/core/text/pageText'
 import { db } from '@/data/db'
 import { loadPosition } from '@/data/positions'
 import type { Book, BookLayout, ReadingPosition } from '@/data/schema'
 import { primaryButton } from '@/ui/buttons'
 import { Message } from '@/ui/Message'
 import { Reader } from './Reader'
+import type { ReadingPoint } from './viewTypes'
 
 /**
  * Só marca o livro para reabrir sozinho depois que ele se mostrou estável. Se um
@@ -50,6 +52,14 @@ const problems: Record<Problem, { title: string; text: string }> = {
     title: 'Não foi possível abrir este livro',
     text: 'Feche o app, abra de novo e tente outra vez.',
   },
+}
+
+function startOf(position: ReadingPosition | undefined): ReadingPoint {
+  if (!position) return { page: 1, y: 0 }
+  const { page, y, textOffset, extractionVersion, mode } = position
+  // No modo página vale a altura exata; no modo texto, a letra exata.
+  const isUsable = mode === 'text' && extractionVersion === EXTRACTION_VERSION
+  return { page, y, offset: (isUsable ? textOffset : null) ?? undefined }
 }
 
 export function ReaderPage() {
@@ -117,7 +127,8 @@ function BookLoader({ bookId }: { bookId: string }) {
       book={state.book}
       doc={state.doc}
       layout={state.layout}
-      start={{ page: state.position?.page ?? 1, y: state.position?.y ?? 0 }}
+      start={startOf(state.position)}
+      startMode={state.position?.mode ?? 'page'}
     />
   )
 }

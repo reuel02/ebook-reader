@@ -10,6 +10,8 @@ export const READ_LINE = 0.3
 export interface ReadingPoint {
   page: number
   y: number
+  /** Posição no texto canônico, quando já é conhecida (modo texto e destaques). */
+  offset?: number
 }
 
 /** Ordem para mostrar um ponto; `id` muda a cada ordem, mesmo que o ponto seja igual. */

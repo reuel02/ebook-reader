@@ -27,5 +27,16 @@ for (const theme of ['light', 'sepia', 'dark']) {
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: 'Aparência' }).click()
     await expectAccessible(page)
+    await page.getByText('Texto', { exact: true }).click()
+    await expect(page.locator('[data-text-view] [data-o]').first()).toBeAttached()
+    await expectAccessible(page)
+    await page.keyboard.press('Escape')
+    await page.evaluate(() => {
+      const run = document.querySelector('[data-section] p [data-o]')!.firstChild!
+      document.getSelection()!.setBaseAndExtent(run, 0, run, 30)
+    })
+    await page.getByRole('button', { name: 'Destacar em azul' }).click()
+    await expect(page.locator('[data-text-view] mark')).toBeAttached()
+    await expectAccessible(page)
   })
 }

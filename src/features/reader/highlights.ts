@@ -62,15 +62,15 @@ const TOUCH_SLACK = 6
 export function highlightAt(root: HTMLElement, x: number, y: number): string | undefined {
   let found: string | undefined
   for (const mark of root.querySelectorAll<HTMLElement>('[data-highlight]')) {
-    const rect = mark.getBoundingClientRect()
-    if (
-      x >= rect.left - TOUCH_SLACK &&
-      x <= rect.right + TOUCH_SLACK &&
-      y >= rect.top - TOUCH_SLACK &&
-      y <= rect.bottom + TOUCH_SLACK
-    ) {
-      found = mark.dataset.highlight
-    }
+    // No modo texto uma marca passa por várias linhas: cada uma tem seu retângulo.
+    const isUnder = [...mark.getClientRects()].some(
+      (rect) =>
+        x >= rect.left - TOUCH_SLACK &&
+        x <= rect.right + TOUCH_SLACK &&
+        y >= rect.top - TOUCH_SLACK &&
+        y <= rect.bottom + TOUCH_SLACK,
+    )
+    if (isUnder) found = mark.dataset.highlight
   }
   return found
 }

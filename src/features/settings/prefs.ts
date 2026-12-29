@@ -12,6 +12,12 @@ export interface Prefs {
   fit: Fit
   cropMargins: boolean
   keepAwake: boolean
+  /** Letra do modo texto. */
+  textFont: 'serif' | 'sans'
+  /** Em pixels. */
+  textSize: number
+  textSpacing: 'tight' | 'normal' | 'loose'
+  textMargins: 'narrow' | 'medium' | 'wide'
   sort: 'recent' | 'title' | 'progress'
   /** Última cor usada; é a cor de quem toca direto em "Anotar". */
   highlightColor: HighlightColor
@@ -20,6 +26,11 @@ export interface Prefs {
 }
 
 const KEY = 'prefs'
+
+export const MIN_TEXT_SIZE = 14
+export const MAX_TEXT_SIZE = 34
+export const clampTextSize = (size: number) =>
+  Math.min(MAX_TEXT_SIZE, Math.max(MIN_TEXT_SIZE, size))
 
 // Mantenha igual a public/theme.js.
 const THEME_COLORS: Record<Theme, string> = {
@@ -34,6 +45,10 @@ function read(): Prefs {
     fit: window.innerWidth < 768 ? 'width' : 'page',
     cropMargins: false,
     keepAwake: true,
+    textFont: 'serif',
+    textSize: 19,
+    textSpacing: 'normal',
+    textMargins: 'medium',
     sort: 'recent',
     highlightColor: 'yellow',
     seenReaderHint: false,
@@ -58,6 +73,8 @@ export function setPrefs(changes: Partial<Prefs>): void {
   if (changes.theme) applyTheme(changes.theme)
   listeners.forEach((notify) => notify())
 }
+
+export const getPrefs = () => prefs
 
 export function usePrefs(): Prefs {
   return useSyncExternalStore(

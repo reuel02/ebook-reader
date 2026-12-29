@@ -9,7 +9,8 @@ import type { TextPoint } from '@/data/schema'
  * trecho selecionado.
  */
 const layers = new Map<HTMLElement, HTMLElement>()
-const pages = new Map<HTMLElement, PageTextLayer>()
+/** Textos selecionáveis na tela e o elemento em que cada um está. */
+const pages = new Map<PageTextLayer, HTMLElement>()
 let controller: AbortController | undefined
 
 /** Camada de texto de uma página, ligada ao texto canônico dela. */
@@ -25,9 +26,9 @@ export interface PageTextLayer {
 /** Converte uma seleção da tela em posições no texto canônico. */
 export function rangeToPoints(range: Range): { start: TextPoint; end: TextPoint } | null {
   const parts: { page: number; from: number; to: number }[] = []
-  for (const [layer, { page, runs, starts }] of pages) {
-    if (!range.intersectsNode(layer)) continue
-    let from: number | null = null
+  for (const [{ page, runs, starts }, root] of pages) {
+    if (!range.intersectsNode(root)) continue
+    let from = Infinity
     let to = 0
     runs.forEach((run, i) => {
       if (!run.isConnected || !range.intersectsNode(run)) return
@@ -35,15 +36,16 @@ export function rangeToPoints(range: Range): { start: TextPoint; end: TextPoint 
       const begin = run.contains(range.startContainer) ? offsetInRun(run, range, 'start') : 0
       const finish = run.contains(range.endContainer) ? offsetInRun(run, range, 'end') : length
       if (finish <= begin) return
-      from ??= starts[i]! + begin
-      to = starts[i]! + finish
+      // No modo texto as notas de rodapé mudam de lugar: a ordem na tela não é a da página.
+      from = Math.min(from, starts[i]! + begin)
+      to = Math.max(to, starts[i]! + finish)
     })
-    if (from !== null) parts.push({ page, from, to })
+    if (from < to) parts.push({ page, from, to })
   }
-  parts.sort((a, b) => a.page - b.page)
-  const first = parts[0]
-  const last = parts.at(-1)
-  if (!first || !last) return null
+  if (parts.length === 0) return null
+  // Uma página pode estar dividida entre duas seções do modo texto.
+  const first = parts.reduce((a, b) => (b.page - a.page || b.from - a.from) < 0 ? b : a)
+  const last = parts.reduce((a, b) => (b.page - a.page || b.to - a.to) > 0 ? b : a)
   return {
     start: { page: first.page, offset: first.from },
     end: { page: last.page, offset: last.to },
@@ -58,8 +60,14 @@ function offsetInRun(run: HTMLElement, range: Range, side: 'start' | 'end'): num
   return offset === 0 ? 0 : run.textContent.length
 }
 
+/** Registra os textos de um elemento que não precisa do ajuste acima (modo texto). */
+export function registerTextPages(root: HTMLElement, layers: PageTextLayer[]): () => void {
+  layers.forEach((layer) => pages.set(layer, root))
+  return () => layers.forEach((layer) => pages.delete(layer))
+}
+
 export function registerTextLayer(layer: HTMLElement, content: PageTextLayer): () => void {
-  pages.set(layer, content)
+  pages.set(content, layer)
   const end = document.createElement('div')
   end.className = 'endOfContent'
   layer.append(end)
@@ -67,7 +75,7 @@ export function registerTextLayer(layer: HTMLElement, content: PageTextLayer): (
   if (!controller) listen()
   return () => {
     layers.delete(layer)
-    pages.delete(layer)
+    pages.delete(content)
     if (layers.size === 0) {
       controller?.abort()
       controller = undefined

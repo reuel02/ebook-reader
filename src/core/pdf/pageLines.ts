@@ -1,0 +1,82 @@
+import type { PageViewport, PDFDocumentProxy } from 'pdfjs-dist'
+import type { TextItem } from 'pdfjs-dist/types/src/display/api'
+import { buildLines, type PageLines, type TextRunBox } from '@/core/reflow/lines'
+import { loadPageContent } from './pageContent'
+
+const caches = new WeakMap<PDFDocumentProxy, Map<number, Promise<PageLines>>>()
+
+/** Linhas de uma página, para o modo texto. São leves: ficam guardadas até fechar o livro. */
+export function loadPageLines(doc: PDFDocumentProxy, pageNumber: number): Promise<PageLines> {
+  const cache = caches.get(doc) ?? new Map<number, Promise<PageLines>>()
+  caches.set(doc, cache)
+  let promise = cache.get(pageNumber)
+  if (!promise) {
+    promise = readPageLines(doc, pageNumber)
+    cache.set(pageNumber, promise)
+    promise.catch(() => cache.delete(pageNumber))
+  }
+  return promise
+}
+
+/** Páginas de `first` a `last`. Uma página ilegível conta como vazia. */
+export async function loadLinesBetween(
+  doc: PDFDocumentProxy,
+  first: number,
+  last: number,
+): Promise<Map<number, PageLines>> {
+  const numbers = Array.from({ length: last - first + 1 }, (_, i) => first + i)
+  const pages = await Promise.all(
+    numbers.map((page) =>
+      loadPageLines(doc, page).catch(
+        (): PageLines => ({ page, text: '', width: 1, height: 1, lines: [] }),
+      ),
+    ),
+  )
+  return new Map(pages.map((page) => [page.page, page]))
+}
+
+async function readPageLines(doc: PDFDocumentProxy, pageNumber: number): Promise<PageLines> {
+  const [page, { runs, index }] = await Promise.all([
+    doc.getPage(pageNumber),
+    loadPageContent(doc, pageNumber),
+  ])
+  const viewport = page.getViewport({ scale: 1 })
+  const boxes = runs.map((run, i) => toBox(run, index.starts[i]!, viewport))
+  const lines = buildLines(pageNumber, index.text, boxes)
+  return {
+    page: pageNumber,
+    text: index.text,
+    width: viewport.width,
+    height: viewport.height,
+    lines,
+    isFigure: lines.length === 0 && (await hasDrawing(page)),
+  }
+}
+
+function toBox(run: TextItem, start: number, viewport: PageViewport): TextRunBox {
+  const [a, b, c, d, e, f] = run.transform as [number, number, number, number, number, number]
+  const [va, vb, vc, vd] = viewport.transform as [number, number, number, number]
+  const [x, y] = viewport.convertToViewportPoint(e, f) as [number, number]
+  // Direção da escrita e altura da letra depois do giro da página.
+  const dx = a * va + b * vc
+  const dy = a * vb + b * vd
+  return {
+    str: run.str,
+    hasEOL: run.hasEOL,
+    start,
+    x,
+    y,
+    width: run.width * Math.hypot(va, vb),
+    size: Math.hypot(c * va + d * vc, c * vb + d * vd),
+    isHorizontal: dx > 0 && Math.abs(dy) < dx * 0.1,
+  }
+}
+
+/** Só chamada em páginas sem texto, para separar uma figura de uma página em branco. */
+async function hasDrawing(page: Awaited<ReturnType<PDFDocumentProxy['getPage']>>) {
+  const { fnArray } = await page.getOperatorList()
+  return fnArray.some((op) => DRAWING_OPS.has(op))
+}
+
+// Números de OPS no PDF.js: sombreado (62), imagens (83 a 90) e caminhos (91 e 94).
+const DRAWING_OPS = new Set([62, 83, 84, 85, 86, 87, 88, 89, 90, 91, 94])

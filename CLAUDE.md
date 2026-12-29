@@ -34,13 +34,24 @@ livros reais no repositório: ele é público.
   mesmo registro. Readicionar um livro excluído traz de volta progresso e notas.
 - **Texto canônico** (`core/text/pageText.ts`): base das âncoras. Mudou o
   resultado, inclusive por atualização do PDF.js? Aumente `EXTRACTION_VERSION`.
-  Limpeza e refluxo (fase 3) ficam numa camada acima, nunca nele.
+  Limpeza e refluxo ficam numa camada acima (`core/reflow`), nunca nele.
 - **Posição de leitura:** página + altura relativa + posição no texto canônico.
 - **Âncoras** (`core/text/anchor.ts`): intervalo no texto canônico + trecho +
   contexto. Se o texto da página mudar, o trecho é procurado de novo.
 - **Destaques na tela** (`features/reader/highlights.ts`): medidos na camada de
   texto invisível e pintados em porcentagem da página, então o zoom não os refaz.
   `runs[i]` da camada corresponde ao trecho `i` do texto canônico.
+- **Modo texto** (`core/reflow`, puro e testado com páginas diagramadas em
+  `tests/unit/reflow.test.ts`): linhas → cabeçalhos e rodapés fora → parágrafos →
+  seções. Cada `Piece` é um pedaço intacto do texto canônico com sua posição; na
+  tela vira um elemento com `data-p` (página) e `data-o` (posição). Seleção,
+  destaques e posição de leitura dependem disso: nunca altere o texto de um pedaço.
+- **Seções** (`sections.ts`): começam nos capítulos do sumário e têm até 20
+  páginas; só a atual e as vizinhas existem na tela. O parágrafo que atravessa a
+  divisa fica inteiro na primeira.
+- **Telas do modo texto:** paginado usa colunas CSS, uma por tela. Na rolagem, a
+  seção em leitura tem lugar fixo e as outras se acomodam em volta, porque o
+  Safari não segura o texto quando algo acima muda de altura.
 - **Backup** (`data/backup.ts`): junta, nunca substitui. Vale o registro mais
   recente; o que foi excluído aqui volta, menos livros. Campo novo num registro
   sincronizado precisa entrar também na conferência desse arquivo.
@@ -69,7 +80,7 @@ livros reais no repositório: ele é público.
 ## Fases
 
 1. Base de leitura: pronta
-2. Marcações, painel, exportação e backup em JSON: **pronta, aguardando aprovação**
-3. Modo texto
+2. Marcações, painel, exportação e backup em JSON: pronta
+3. Modo texto: **pronta, aguardando aprovação**
 4. Nuvem (Supabase, login com e-mail e senha). Limite do plano gratuito: 50 MB por arquivo, 1 GB no total
 5. Busca no livro, coleções, estatísticas e polimento

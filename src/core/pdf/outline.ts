@@ -44,6 +44,18 @@ export async function readOutline(doc: PDFDocumentProxy): Promise<OutlineEntry[]
   return entries.filter((e) => e.page !== null)
 }
 
+/**
+ * Páginas em que começam os capítulos. Livros divididos em poucas partes têm os
+ * capítulos no segundo nível.
+ */
+export function chapterPages(entries: readonly OutlineEntry[]): number[] {
+  const pagesAt = (level: number) => [
+    ...new Set(entries.filter((e) => e.level <= level).map((e) => e.page!)),
+  ]
+  const top = pagesAt(0)
+  return top.length < 4 ? pagesAt(1) : top
+}
+
 /** Item do sumário em que a página está: o último que começa até ela. */
 export function currentEntry(entries: OutlineEntry[], page: number): OutlineEntry | undefined {
   return entries.reduce<OutlineEntry | undefined>(

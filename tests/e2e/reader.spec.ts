@@ -1,4 +1,4 @@
-import { expect, test, type Page } from './test'
+import { expect, test } from './test'
 import {
   expectPage,
   expectRendered,
@@ -8,31 +8,8 @@ import {
   panelButton,
   startReading,
   tapAt,
+  touch,
 } from './helpers'
-
-/** Simula os dedos na tela; o Playwright só oferece o toque simples. */
-async function touch(page: Page, type: string, points: [number, number][]) {
-  await page.evaluate(
-    ([type, points]) => {
-      const [x, y] = points[0] ?? [200, 400]
-      const target = document.elementFromPoint(x, y)!
-      const touches = points.map(
-        ([clientX, clientY], identifier) => new Touch({ identifier, target, clientX, clientY }),
-      )
-      const scope = window as unknown as { lastTouches?: Touch[] }
-      const init = { bubbles: true, cancelable: true, touches, targetTouches: touches }
-      const origin = scope.lastTouches?.[0]?.target ?? target
-      origin.dispatchEvent(
-        new TouchEvent(type, {
-          ...init,
-          changedTouches: touches.length ? touches : (scope.lastTouches ?? []),
-        }),
-      )
-      scope.lastTouches = touches.length ? touches : undefined
-    },
-    [type, points] as const,
-  )
-}
 
 test('vira a página por toque e teclado e reabre no mesmo ponto', async ({ page }) => {
   await startReading(page)

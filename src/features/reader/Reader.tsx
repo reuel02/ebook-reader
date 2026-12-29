@@ -3,11 +3,13 @@ import {
   ALargeSmall,
   ArrowLeft,
   Bookmark,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   Hash,
   List,
   NotebookPen,
+  TextInitial,
   Undo2,
   X,
 } from 'lucide-react'
@@ -24,9 +26,11 @@ import {
 import { useNavigate } from 'react-router'
 import { compareAnnotations, groupByPage } from '@/core/annotations/list'
 import { annotationsToMarkdown } from '@/core/annotations/markdown'
-import { currentEntry, readOutline, type OutlineEntry } from '@/core/pdf/outline'
+import { chapterPages, currentEntry, readOutline, type OutlineEntry } from '@/core/pdf/outline'
 import { loadPageContent, yOfOffset } from '@/core/pdf/pageContent'
+import { loadLinesBetween } from '@/core/pdf/pageLines'
 import { statusAfterMove } from '@/core/reader/progress'
+import { readableRange } from '@/core/reflow/sections'
 import { buildAnchor } from '@/core/text/anchor'
 import {
   createHighlight,
@@ -37,14 +41,14 @@ import {
   toggleBookmark,
 } from '@/data/annotations'
 import { setStatus } from '@/data/books'
-import type { Annotation, Book, BookLayout, HighlightColor } from '@/data/schema'
-import { setPrefs, usePrefs, type Prefs } from '@/features/settings/prefs'
+import type { Annotation, Book, BookLayout, HighlightColor, ReaderMode } from '@/data/schema'
+import { clampTextSize, setPrefs, usePrefs, type Prefs } from '@/features/settings/prefs'
 import { iconButton, quietButton } from '@/ui/buttons'
 import { safeFileName, saveFile } from '@/ui/saveFile'
 import { Sheet } from '@/ui/Sheet'
 import { useMediaQuery } from '@/ui/useMediaQuery'
 import { AnnotationSheet } from './AnnotationSheet'
-import { AppearancePanel } from './AppearancePanel'
+import { AppearancePanel, SCANNED_NOTICE } from './AppearancePanel'
 import { GoToPage } from './GoToPage'
 import { highlightAt, pagePointAt } from './highlights'
 import { NotesPanel } from './NotesPanel'
@@ -54,6 +58,7 @@ import { PageSlider } from './PageSlider'
 import { ScrollView } from './ScrollView'
 import { SelectionBar } from './SelectionBar'
 import { rangeToPoints } from './textSelection'
+import { Preparing, TextView } from './TextView'
 import { useCrop } from './useCrop'
 import { useElementSize } from './useElementSize'
 import { useFullscreen } from './useFullscreen'
@@ -67,6 +72,7 @@ interface ReaderProps {
   doc: PDFDocumentProxy
   layout: BookLayout
   start: ReadingPoint
+  startMode: ReaderMode
 }
 
 type Panel = 'outline' | 'notes' | 'appearance' | 'goto'
@@ -79,13 +85,14 @@ const panelTitles = {
 
 const NO_ANNOTATIONS: Annotation[] = []
 const UNDO_TIME = 6000
+const TOP_OF_PAGE = { x: 0.92, y: 0.05 }
 
 const barButton = `${quietButton} flex-col gap-0.5 px-1 py-1.5 text-sm`
 
 /** Viradas de página até o "voltar" sumir sozinho: a pessoa já ficou no destino. */
 const TURNS_TO_FORGET = 5
 
-export function Reader({ book, doc, layout, start }: ReaderProps) {
+export function Reader({ book, doc, layout, start, startMode }: ReaderProps) {
   const navigate = useNavigate()
   const prefs = usePrefs()
   const isWide = useMediaQuery('(min-width: 1024px)')
@@ -94,9 +101,11 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
   const [target, setTarget] = useState<NavTarget>(() => ({
     page: Math.min(Math.max(1, start.page), pageCount),
     y: start.y,
+    offset: start.offset,
     id: 0,
   }))
   const [page, setPage] = useState(target.page)
+  const [mode, setMode] = useState<ReaderMode>(layout.hasText ? startMode : 'page')
   const [zoom, setZoom] = useState(1)
   const [showControls, setShowControls] = useState(!prefs.seenReaderHint)
   const [panel, setPanel] = useState<Panel | null>(null)
@@ -106,6 +115,7 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
   const [editing, setEditing] = useState<{ annotation: Annotation; focusNote: boolean } | null>(null)
   const [isPlacingNote, setIsPlacingNote] = useState(false)
   const [undo, setUndo] = useState<Annotation | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   const annotations =
     useLiveQuery(() => listAnnotations(book.id), [book.id]) ?? NO_ANNOTATIONS
@@ -118,7 +128,7 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
   const stage = useRef<HTMLDivElement>(null)
   const area = useElementSize(stage)
 
-  const save = usePositionSaver(book.id, doc, layout.hasText)
+  const save = usePositionSaver(book.id, doc, layout.hasText, mode)
   const crop = useCrop(book.id, doc, layout.margins, prefs.cropMargins)
   const [, toggleFullscreen] = useFullscreen()
   useWakeLock(prefs.keepAwake)
@@ -189,15 +199,15 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
   )
 
   const jump = useCallback(
-    (to: number, y?: number) => {
+    (to: number, at?: { y: number; offset?: number }) => {
       const from = point.current
       if (to === from.page) {
-        if (y !== undefined) goTo({ page: to, y })
+        if (at) goTo({ page: to, ...at })
         return
       }
       // Ao procurar com vários saltos, "voltar" leva ao ponto antes do primeiro.
       setOrigin((old) => ({ point: old?.point ?? from, turns: 0 }))
-      goTo({ page: to, y: y ?? 0 })
+      goTo({ page: to, y: 0, ...at })
     },
     [goTo],
   )
@@ -211,6 +221,15 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
     }
     const anchor = buildAnchor(points.start, points.end, texts)
     if (!anchor) return
+    if (anchor.start.page !== anchor.end.page) {
+      // Entre duas páginas há cabeçalho e número, que não fazem parte do trecho.
+      const pages = await loadLinesBetween(
+        doc,
+        Math.max(1, anchor.start.page - 2),
+        Math.min(pageCount, anchor.end.page + 2),
+      )
+      anchor.quote = readableRange(anchor.start, anchor.end, pages) || anchor.quote
+    }
     const annotation = await createHighlight(book.id, anchor, color)
     setPrefs({ highlightColor: color })
     if (openNote) setEditing({ annotation, focusNote: true })
@@ -235,7 +254,7 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
     const y = anchor
       ? await yOfOffset(doc, to, anchor.start.offset).catch(() => 0)
       : (annotation.point?.y ?? 0)
-    jump(to, y)
+    jump(to, { y, offset: anchor?.start.offset })
   }
 
   const deleteAnnotation = (annotation: Annotation) => {
@@ -251,8 +270,24 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
     return () => clearTimeout(timer)
   }, [undo])
 
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(null), UNDO_TIME)
+    return () => clearTimeout(timer)
+  }, [notice])
+
+  const showInMode = (to: ReaderMode, at: ReadingPoint) => {
+    setMode(to)
+    goTo(at)
+  }
+
+  const toggleMode = () => {
+    if (!layout.hasText) return setNotice(SCANNED_NOTICE)
+    showInMode(mode === 'page' ? 'text' : 'page', point.current)
+  }
+
   const next = (direction: 1 | -1) => {
-    if (prefs.flow === 'scroll') view.current?.advance(direction)
+    if (mode === 'text' || prefs.flow === 'scroll') view.current?.advance(direction)
     else turn(direction)
   }
 
@@ -271,6 +306,11 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
     if (id) return openAnnotation(id)
     if (showControls || zone === 'center') toggleControls()
     else next(zone === 'left' ? -1 : 1)
+  }
+
+  const resize = (direction: 1 | -1) => {
+    if (mode === 'text') setPrefs({ textSize: clampTextSize(prefs.textSize + direction) })
+    else setZoom((z) => clampZoom(z + direction * 0.25))
   }
 
   const togglePanel = (name: Panel) => setPanel((open) => (open === name ? null : name))
@@ -294,10 +334,11 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
       ' ': () => view.current?.advance(e.shiftKey ? -1 : 1),
       Home: () => jump(1),
       End: () => jump(pageCount),
-      '+': () => setZoom((z) => clampZoom(z + 0.25)),
-      '=': () => setZoom((z) => clampZoom(z + 0.25)),
-      '-': () => setZoom((z) => clampZoom(z - 0.25)),
-      '0': () => setZoom(1),
+      '+': () => resize(1),
+      '=': () => resize(1),
+      '-': () => resize(-1),
+      '0': () => (mode === 'text' ? setPrefs({ textSize: 19 }) : setZoom(1)),
+      t: toggleMode,
       s: () => togglePanel('outline'),
       g: () => togglePanel('goto'),
       a: () => togglePanel('appearance'),
@@ -324,6 +365,7 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
   }, [])
 
   const chapterOf = (n: number) => (outline ? currentEntry(outline, n)?.title : undefined)
+  const chapters = useMemo(() => outline && chapterPages(outline), [outline])
   const View = prefs.flow === 'scroll' ? ScrollView : PagedView
 
   const changeFlow = (flow: Prefs['flow']) => {
@@ -366,8 +408,10 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
           setEditing({ annotation, focusNote: false })
         }}
         onAddNote={() => {
-          setIsPlacingNote(true)
           closeOnPhone()
+          // No modo texto não há ponto da página para tocar.
+          if (mode === 'text') void placeNote({ page, point: TOP_OF_PAGE })
+          else setIsPlacingNote(true)
         }}
         onExport={() => {
           const markdown = annotationsToMarkdown(
@@ -382,6 +426,8 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
   } else if (panel === 'appearance') {
     panelContent = (
       <AppearancePanel
+        mode={mode}
+        onMode={(to) => showInMode(to, point.current)}
         zoom={zoom}
         onZoom={setZoom}
         onFlow={changeFlow}
@@ -418,7 +464,23 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
           ref={stage}
           className="absolute inset-x-0 top-0 bottom-[calc(1.75rem+max(0rem,env(safe-area-inset-bottom)-0.75rem))] lg:top-3"
         >
-          {area && area.width > 0 && (
+          {area && area.width > 0 && mode === 'text' && !chapters && <Preparing />}
+          {area && area.width > 0 && mode === 'text' && chapters && (
+            <TextView
+              key={prefs.flow}
+              ref={view}
+              doc={doc}
+              pageCount={pageCount}
+              chapters={chapters}
+              area={area}
+              target={target}
+              onMove={onMove}
+              onTap={onTap}
+              annotations={annotationsByPage}
+              onShowPage={(to) => showInMode('page', { page: to, y: 0 })}
+            />
+          )}
+          {area && area.width > 0 && mode === 'page' && (
             <View
               key={prefs.flow}
               ref={view}
@@ -455,8 +517,8 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
               type="button"
               aria-label="Página anterior"
               className={`${iconButton} absolute top-1/2 left-3 -translate-y-1/2 bg-bg/70`}
-              disabled={page === 1}
-              onClick={() => turn(-1)}
+              disabled={mode === 'page' && page === 1}
+              onClick={() => next(-1)}
             >
               <ChevronLeft aria-hidden />
             </button>
@@ -464,18 +526,26 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
               type="button"
               aria-label="Próxima página"
               className={`${iconButton} absolute top-1/2 right-3 -translate-y-1/2 bg-bg/70`}
-              disabled={page === pageCount}
-              onClick={() => turn(1)}
+              disabled={mode === 'page' && page === pageCount}
+              onClick={() => next(1)}
             >
               <ChevronRight aria-hidden />
             </button>
           </div>
         )}
 
-        {(origin || undo) && (
+        {(origin || undo || notice) && (
           <div
             className={`pointer-events-none absolute inset-x-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto transition-[bottom] ${showControls ? 'bottom-[calc(10rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(2.25rem+env(safe-area-inset-bottom))]'}`}
           >
+            {notice && (
+              <p
+                role="status"
+                className="mx-6 max-w-sm rounded-lg border border-line bg-surface p-4 text-center text-pretty shadow-md"
+              >
+                {notice}
+              </p>
+            )}
             {undo && (
               <div
                 role="status"
@@ -532,7 +602,16 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
           >
             <ArrowLeft aria-hidden />
           </button>
-          <h1 className="min-w-0 flex-1 truncate pr-13 font-serif">{book.title}</h1>
+          <h1 className="min-w-0 flex-1 truncate font-serif">{book.title}</h1>
+          <button
+            type="button"
+            className={`${iconButton} mr-13`}
+            aria-label={mode === 'page' ? 'Ler no modo texto' : 'Voltar ao modo página'}
+            title={mode === 'page' ? 'Modo texto' : 'Modo página'}
+            onClick={toggleMode}
+          >
+            {mode === 'page' ? <TextInitial aria-hidden /> : <BookOpen aria-hidden />}
+          </button>
         </header>
 
         <button
@@ -565,7 +644,7 @@ export function Reader({ book, doc, layout, start }: ReaderProps) {
               <button
                 type="button"
                 className={`${quietButton} px-3 text-accent`}
-                onClick={() => void placeNote({ page, point: { x: 0.92, y: 0.05 } })}
+                onClick={() => void placeNote({ page, point: TOP_OF_PAGE })}
               >
                 Pôr no alto da página
               </button>

@@ -75,3 +75,27 @@ export async function goToPage(page: Page, n: number) {
   await input.fill(String(n))
   await page.getByRole('button', { name: 'Ir', exact: true }).click()
 }
+
+/** Simula os dedos na tela; o Playwright só oferece o toque simples. */
+export async function touch(page: Page, type: string, points: [number, number][]) {
+  await page.evaluate(
+    ([type, points]) => {
+      const [x, y] = points[0] ?? [200, 400]
+      const target = document.elementFromPoint(x, y)!
+      const touches = points.map(
+        ([clientX, clientY], identifier) => new Touch({ identifier, target, clientX, clientY }),
+      )
+      const scope = window as unknown as { lastTouches?: Touch[] }
+      const init = { bubbles: true, cancelable: true, touches, targetTouches: touches }
+      const origin = scope.lastTouches?.[0]?.target ?? target
+      origin.dispatchEvent(
+        new TouchEvent(type, {
+          ...init,
+          changedTouches: touches.length ? touches : (scope.lastTouches ?? []),
+        }),
+      )
+      scope.lastTouches = touches.length ? touches : undefined
+    },
+    [type, points] as const,
+  )
+}

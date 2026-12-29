@@ -221,6 +221,91 @@
   top: 0;
 }
 
+/* ---------- Modo texto ---------- */
+
+.flow {
+  font-family: var(--flow-font);
+  font-size: var(--flow-size);
+  line-height: var(--flow-leading);
+  overflow-wrap: break-word;
+  orphans: 2;
+  widows: 2;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.flow > * {
+  margin-block: 0 0.7em;
+}
+
+.flow > :is(h2, h3, h4) {
+  margin-block: 1.4em 0.7em;
+  font-weight: 600;
+  line-height: 1.25;
+  text-wrap: balance;
+  break-after: avoid;
+  break-inside: avoid;
+}
+
+.flow > h2 {
+  font-size: 1.5em;
+}
+
+.flow > h3 {
+  font-size: 1.25em;
+}
+
+.flow > h4 {
+  font-size: 1.05em;
+}
+
+.flow > :first-child {
+  margin-top: 0;
+}
+
+.flow > .flow-centered {
+  text-align: center;
+}
+
+.flow > .flow-note {
+  padding-left: 0.8em;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.flow > .flow-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  break-inside: avoid;
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.4;
+  text-align: center;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.flow mark {
+  background: var(--color);
+  color: inherit;
+}
+
+.flow mark.has-note {
+  text-decoration: underline 2px var(--accent);
+  text-underline-offset: 0.2em;
+}
+
+.flow ::selection {
+  background: var(--selection);
+}
+
 /* ---------- Painéis ---------- */
 
 dialog.sheet::backdrop {

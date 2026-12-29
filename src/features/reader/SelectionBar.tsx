@@ -9,13 +9,21 @@ interface SelectionBarProps {
   onNote: (range: Range) => void
 }
 
-function selectedRange(): Range | null {
+interface Selected {
+  range: Range
+  text: string
+}
+
+function readSelection(): Selected | null {
   const selection = document.getSelection()
   if (!selection || selection.isCollapsed || !selection.toString().trim()) return null
   const range = selection.getRangeAt(0)
   const node = range.startContainer
   const element = node instanceof Element ? node : node.parentElement
-  return element?.closest('.textLayer') ? range.cloneRange() : null
+  if (element?.closest('.textLayer')) return { range: range.cloneRange(), text: range.toString() }
+  // No modo texto, a seleção já traz os parágrafos separados.
+  if (element?.closest('.flow')) return { range: range.cloneRange(), text: selection.toString() }
+  return null
 }
 
 /**
@@ -23,7 +31,7 @@ function selectedRange(): Range | null {
  * do sistema aparece junto da seleção e não pode ser desligado.
  */
 export function SelectionBar({ onHighlight, onNote }: SelectionBarProps) {
-  const [range, setRange] = useState<Range | null>(null)
+  const [selected, setSelected] = useState<Selected | null>(null)
   const [copied, setCopied] = useState(false)
   // O iPhone desfaz a seleção no meio do toque; a barra precisa durar até o clique.
   const isPressed = useRef(false)
@@ -31,7 +39,7 @@ export function SelectionBar({ onHighlight, onNote }: SelectionBarProps) {
   useEffect(() => {
     const update = () => {
       if (isPressed.current) return
-      setRange(selectedRange())
+      setSelected(readSelection())
       setCopied(false)
     }
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -40,7 +48,7 @@ export function SelectionBar({ onHighlight, onNote }: SelectionBarProps) {
       clearTimeout(timer)
       timer = setTimeout(() => {
         isPressed.current = false
-        if (!selectedRange()) setRange(null)
+        if (!readSelection()) setSelected(null)
       }, 400)
     }
     const controller = new AbortController()
@@ -54,13 +62,13 @@ export function SelectionBar({ onHighlight, onNote }: SelectionBarProps) {
     }
   }, [])
 
-  if (!range) return null
+  if (!selected) return null
 
   const finish = (action: (range: Range) => void) => {
-    action(range)
+    action(selected.range)
     isPressed.current = false
     document.getSelection()?.removeAllRanges()
-    setRange(null)
+    setSelected(null)
   }
 
   return (
@@ -92,7 +100,7 @@ export function SelectionBar({ onHighlight, onNote }: SelectionBarProps) {
         className={iconButton}
         aria-label={copied ? 'Copiado' : 'Copiar'}
         onClick={() => {
-          navigator.clipboard.writeText(range.toString().trim()).then(
+          navigator.clipboard.writeText(selected.text.trim()).then(
             () => setCopied(true),
             () => {},
           )
