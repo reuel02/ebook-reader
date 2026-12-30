@@ -14,10 +14,10 @@ function logErrors(page: Page): Page {
 
 export const test = base.extend<Fixtures>({
   newDevice: async (
-    { browser, browserName, playwright, baseURL, viewport, userAgent, hasTouch, isMobile, deviceScaleFactor, locale },
+    { browser, browserName, playwright, baseURL, viewport, userAgent, hasTouch, isMobile, deviceScaleFactor, locale, serviceWorkers },
     use,
   ) => {
-    const options = { baseURL, viewport, userAgent, hasTouch, isMobile, deviceScaleFactor, locale }
+    const options = { baseURL, viewport, userAgent, hasTouch, isMobile, deviceScaleFactor, locale, serviceWorkers }
     const devices: BrowserContext[] = []
     await use(async () => {
       // O Playwright abre o WebKit em sessão privada, na qual o Safari não guarda

@@ -17,7 +17,19 @@ export default defineConfig({
     { name: 'celular', use: { ...iPhone, browserName: 'chromium' } },
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
     // O motor do Safari. Só roda no CI, porque precisa ser baixado à parte.
-    ...(process.env.CI ? [{ name: 'webkit', use: { ...iPhone, browserName: 'webkit' as const } }] : []),
+    ...(process.env.CI
+      ? [
+          {
+            name: 'webkit',
+            use: {
+              ...iPhone,
+              browserName: 'webkit' as const,
+              // Com service worker, o Playwright não consegue cortar a conexão no WebKit.
+              serviceWorkers: isCloud ? ('block' as const) : ('allow' as const),
+            },
+          },
+        ]
+      : []),
   ],
   webServer: {
     command: 'npm run preview -- --port 4173 --strictPort',

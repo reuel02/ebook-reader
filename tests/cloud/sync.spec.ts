@@ -25,8 +25,8 @@ const SERVER = `${process.env.VITE_SUPABASE_URL}/**`
 const isWebKit = (page: Page) => page.context().browser()?.browserType().name() !== 'chromium'
 
 /**
- * Sem internet. O WebKit do Playwright não simula isso com service worker; nele,
- * só a nuvem fica fora de alcance.
+ * Sem internet. O WebKit do Playwright não abre o app offline; nele, só a nuvem
+ * fica fora de alcance.
  */
 const disconnect = (page: Page) =>
   isWebKit(page)
