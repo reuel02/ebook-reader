@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
+import { timeLeft } from '@/core/reader/pace'
 import { percentRead } from '@/core/reader/progress'
 
 interface PageSliderProps {
   page: number
   pageCount: number
+  /** Segundos por página; null enquanto não dá para estimar. */
+  pace: number | null
   /** Nome do capítulo de uma página, se o PDF tiver sumário. */
   chapterOf: (page: number) => string | undefined
   onJump: (page: number) => void
 }
 
 /** Arrastar só mostra o destino; a página muda quando a pessoa solta. */
-export function PageSlider({ page, pageCount, chapterOf, onJump }: PageSliderProps) {
+export function PageSlider({ page, pageCount, pace, chapterOf, onJump }: PageSliderProps) {
   const [preview, setPreview] = useState<number | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const shown = preview ?? page
@@ -34,6 +37,11 @@ export function PageSlider({ page, pageCount, chapterOf, onJump }: PageSliderPro
           {shown} de {pageCount}, {percentRead(shown, pageCount)}%
         </span>
       </p>
+      {pace !== null && (
+        <p className="text-right text-sm text-muted">
+          Tempo restante: {timeLeft(shown, pageCount, pace)}
+        </p>
+      )}
       <input
         ref={input}
         type="range"

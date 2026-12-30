@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bookIdFromHash } from '@/core/ids'
+import { uuidFromHash } from '@/core/ids'
 import { commonMargins, marginsForPage, measureMargins, NO_MARGINS } from '@/core/pdf/margins'
 import { currentEntry } from '@/core/pdf/outline'
 import { RenderQueue } from '@/core/pdf/renderQueue'
@@ -17,9 +17,9 @@ import { buildPageText, offsetAtY } from '@/core/text/pageText'
 
 describe('ID do livro', () => {
   it('é um UUID válido e estável', () => {
-    const id = bookIdFromHash('ab'.repeat(32))
+    const id = uuidFromHash('ab'.repeat(32))
     expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
-    expect(bookIdFromHash('ab'.repeat(32))).toBe(id)
+    expect(uuidFromHash('ab'.repeat(32))).toBe(id)
   })
 })
 

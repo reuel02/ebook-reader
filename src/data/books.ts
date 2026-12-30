@@ -1,4 +1,4 @@
-import { bookIdFromHash } from '@/core/ids'
+import { uuidFromHash } from '@/core/ids'
 import { db, newSyncFields, saveSynced } from './db'
 import type { Book, BookStatus } from './schema'
 
@@ -16,7 +16,7 @@ export interface NewBook {
 
 /** Livro já presente e legível neste aparelho com o mesmo conteúdo, se houver. */
 export async function findDuplicate(sha256: string): Promise<Book | undefined> {
-  const id = bookIdFromHash(sha256)
+  const id = uuidFromHash(sha256)
   const [book, files] = await Promise.all([
     db.books.get(id),
     db.files.where('bookId').equals(id).count(),
@@ -29,7 +29,7 @@ export async function findDuplicate(sha256: string): Promise<Book | undefined> {
  * título, o progresso e as anotações que tinha.
  */
 export async function addBook(input: NewBook): Promise<{ book: Book; restored: boolean }> {
-  const id = bookIdFromHash(input.sha256)
+  const id = uuidFromHash(input.sha256)
   return db.transaction(
     'rw',
     [db.books, db.files, db.covers, db.layouts, db.dirty],

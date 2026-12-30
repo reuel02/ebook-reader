@@ -1,12 +1,13 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { StickyNote } from 'lucide-react'
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { memo, use, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { loadPageContent } from '@/core/pdf/pageContent'
 import { loadPdfJs } from '@/core/pdf/pdfjs'
 import { marginsOfCanvas, releaseCanvas, renderPage } from '@/core/pdf/render'
 import type { Frame } from '@/core/reader/layout'
 import type { Annotation, Margins } from '@/data/schema'
-import { paintHighlights } from './highlights'
+import { FoundContext } from './foundContext'
+import { paintFound, paintHighlights } from './highlights'
 import { registerTextLayer, type PageTextLayer } from './textSelection'
 
 interface PageSurfaceProps {
@@ -42,6 +43,9 @@ export const PageSurface = memo(function PageSurface({
   const canvasHost = useRef<HTMLDivElement>(null)
   const textHost = useRef<HTMLDivElement>(null)
   const highlightHost = useRef<HTMLDivElement>(null)
+  const foundHost = useRef<HTMLDivElement>(null)
+  const found = use(FoundContext)
+  const foundRange = found?.page === page ? found.range : undefined
   const [textLayer, setTextLayer] = useState<PageTextLayer | null>(null)
   const current = useRef<HTMLCanvasElement | null>(null)
   const initial = useRef({ priority, delay })
@@ -134,6 +138,10 @@ export const PageSurface = memo(function PageSurface({
     if (textLayer) paintHighlights(highlightHost.current!, textHost.current!, textLayer, annotations)
   }, [textLayer, annotations])
 
+  useLayoutEffect(() => {
+    if (textLayer) paintFound(foundHost.current!, textHost.current!, textLayer, foundRange)
+  }, [textLayer, foundRange])
+
   return (
     <div
       className="page-frame shrink-0"
@@ -154,6 +162,7 @@ export const PageSurface = memo(function PageSurface({
       >
         <div ref={canvasHost} className="page-canvas absolute inset-0" />
         <div ref={highlightHost} className="highlights absolute inset-0" />
+        <div ref={foundHost} className="pointer-events-none absolute inset-0" />
         <div
           ref={textHost}
           className="absolute inset-0"

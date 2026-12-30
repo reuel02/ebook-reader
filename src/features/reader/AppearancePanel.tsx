@@ -36,6 +36,7 @@ const shortcuts = [
   ['T', 'Trocar de modo'],
   ['+ − 0', 'Zoom ou letra'],
   ['S', 'Sumário'],
+  ['/', 'Buscar no livro'],
   ['G', 'Ir para a página'],
   ['N', 'Notas e destaques'],
   ['B', 'Marcar a página'],

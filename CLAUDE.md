@@ -70,6 +70,17 @@ livros reais no repositório: ele é público.
 - **Telas do modo texto:** paginado usa colunas CSS, uma por tela. Na rolagem, a
   seção em leitura tem lugar fixo e as outras se acomodam em volta, porque o
   Safari não segura o texto quando algo acima muda de altura.
+- **Busca no livro** (`core/text/search.ts`, `core/pdf/bookText.ts`): compara sem
+  acentos, maiúsculas, hifens e quebras de linha, e devolve intervalos do texto
+  canônico. O texto lido fica em `pageTexts`, só neste aparelho; cabeçalhos e
+  rodapés ficam de fora. Não acha frases que atravessam páginas. O resultado atual
+  chega às páginas por `FoundContext`.
+- **Tempo de leitura** (`core/reader/session.ts`): `ReadingClock` conta entre sinais
+  de uso, no máximo 3 minutos sem nenhum, e para com o app fora da tela. Uma sessão
+  não atravessa a meia-noite nem uma pausa de 30 minutos. Ritmo em `pace.ts`,
+  dias e sequência em `stats.ts`.
+- **Coleções** (`data/collections.ts`): o ID da ligação vem do par livro e coleção,
+  então marcar o mesmo livro em dois aparelhos não duplica.
 - **Backup** (`data/backup.ts`): junta, nunca substitui. Vale o registro mais
   recente; o que foi excluído aqui volta, menos livros. Campo novo num registro
   sincronizado precisa entrar também em `data/records.ts`.
@@ -102,5 +113,5 @@ livros reais no repositório: ele é público.
 1. Base de leitura: pronta
 2. Marcações, painel, exportação e backup em JSON: pronta
 3. Modo texto: pronta
-4. Nuvem (Supabase, login com e-mail e senha): **pronta, aguardando aprovação**. Limite do plano gratuito: 50 MB por arquivo, 1 GB no total
-5. Busca no livro, coleções, estatísticas e polimento
+4. Nuvem (Supabase, login com e-mail e senha): pronta. Limite do plano gratuito: 50 MB por arquivo, 1 GB no total
+5. Busca no livro, coleções, estatísticas e polimento: **pronta, aguardando aprovação**

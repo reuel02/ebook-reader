@@ -8,13 +8,18 @@ import { UpdateNotice } from '@/app/UpdateNotice'
 import { isCloudConfigured } from '@/cloud/client'
 import { useCloudState } from '@/cloud/state'
 import { CloudButton } from '@/features/cloud/CloudButton'
+import { timeLeft } from '@/core/reader/pace'
+import { usePace } from '@/features/reader/useReadingTime'
 import { ThemePicker } from '@/features/settings/ThemePicker'
 import { setPrefs, usePrefs } from '@/features/settings/prefs'
+import { listCollections, type CollectionWithBooks } from '@/data/collections'
 import { db } from '@/data/db'
 import type { BookStatus } from '@/data/schema'
 import { iconButton, primaryButton } from '@/ui/buttons'
 import { BackupSection } from './BackupSection'
 import { BookSheet } from './BookSheet'
+import { CollectionBar } from './CollectionBar'
+import { CollectionSheet } from './CollectionSheet'
 import { Cover } from './Cover'
 import { formatBytes } from './format'
 import { ImportList } from './ImportList'
@@ -26,6 +31,7 @@ import {
   type LibraryBook,
   type SortOrder,
 } from './libraryView'
+import { ReadingStats } from './ReadingStats'
 
 const statusFilters: { value: BookStatus | 'all'; label: string }[] = [
   { value: 'all', label: 'Todos' },
@@ -40,6 +46,8 @@ const sortOptions: { value: SortOrder; label: string }[] = [
   { value: 'progress', label: 'Progresso' },
 ]
 
+const NO_COLLECTIONS: CollectionWithBooks[] = []
+
 export function LibraryPage() {
   const library = useLiveQuery(async () => {
     const [books, positions, fileIds] = await Promise.all([
@@ -49,10 +57,15 @@ export function LibraryPage() {
     ])
     return buildLibrary(books, positions, fileIds)
   })
+  const collections = useLiveQuery(listCollections) ?? NO_COLLECTIONS
   const { sort } = usePrefs()
   const { account } = useCloudState()
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<BookStatus | 'all'>('all')
+  const [collectionId, setCollectionId] = useState<string | null>(null)
+  const [editing, setEditing] = useState<'new' | 'current' | null>(null)
+  // Uma coleção excluída, aqui ou em outro aparelho, deixa de filtrar.
+  const collection = collections.find((c) => c.id === collectionId)
   const [selected, setSelected] = useState<LibraryBook | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -66,8 +79,8 @@ export function LibraryPage() {
   const pickFiles = () => fileInput.current?.click()
 
   const isEmpty = library?.length === 0
-  const shown = library ? filterAndSort(library, { query, status, sort }) : []
-  const current = library && !query && status === 'all' ? bookToContinue(library) : undefined
+  const shown = library ? filterAndSort(library, { query, status, sort, only: collection?.bookIds }) : []
+  const current = library && !query && !collection && status === 'all' ? bookToContinue(library) : undefined
   const totalSize = library?.reduce((sum, b) => sum + (b.isDownloaded ? b.book.fileSize : 0), 0) ?? 0
 
   return (
@@ -118,6 +131,7 @@ export function LibraryPage() {
       )}
 
       {current && <ContinueReading item={current} />}
+      {library && <ReadingStats />}
 
       {library && !isEmpty && (
         <div className="mt-8">
@@ -168,8 +182,20 @@ export function LibraryPage() {
             </div>
           </div>
 
+          <CollectionBar
+            collections={collections}
+            current={collection}
+            onChange={setCollectionId}
+            onCreate={() => setEditing('new')}
+            onEdit={() => setEditing('current')}
+          />
+
           {shown.length === 0 ? (
-            <p className="mt-12 text-center text-muted">Nenhum livro encontrado.</p>
+            <p className="mt-12 text-center text-muted">
+              {collection?.bookIds.size === 0
+                ? 'Esta coleção ainda não tem livros.'
+                : 'Nenhum livro encontrado.'}
+            </p>
           ) : (
             <ul
               aria-label="Livros"
@@ -208,7 +234,20 @@ export function LibraryPage() {
       )}
 
       {selected && (
-        <BookSheet key={selected.book.id} item={selected} onClose={() => setSelected(null)} />
+        <BookSheet
+          key={selected.book.id}
+          item={selected}
+          collections={collections}
+          onClose={() => setSelected(null)}
+        />
+      )}
+      {editing && library && (editing === 'new' || collection) && (
+        <CollectionSheet
+          collection={editing === 'new' ? undefined : collection}
+          books={library}
+          onSaved={setCollectionId}
+          onClose={() => setEditing(null)}
+        />
       )}
     </main>
   )
@@ -250,6 +289,7 @@ function BookCard({ item, onDetails }: { item: LibraryBook; onDetails: () => voi
 
 function ContinueReading({ item }: { item: LibraryBook }) {
   const { book } = item
+  const pace = usePace(book.id)
   return (
     <section aria-label="Continuar lendo" className="mt-6">
       <Link
@@ -265,6 +305,11 @@ function ContinueReading({ item }: { item: LibraryBook }) {
           {book.author && <p className="mt-1 truncate text-muted">{book.author}</p>}
           <p className="mt-3 text-sm text-muted">
             Página {item.page} de {book.pageCount}, {item.percent}%
+            {pace !== null && (
+              <span className="block">
+                Tempo restante: {timeLeft(item.page, book.pageCount, pace)}
+              </span>
+            )}
           </p>
           <p className="mt-1 font-medium text-accent">Continuar lendo</p>
         </div>

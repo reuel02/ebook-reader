@@ -147,6 +147,17 @@
   border-bottom: 2px solid var(--accent);
 }
 
+/* Resultado da busca: moldura além da cor, para não se confundir com um destaque. */
+.found {
+  border-radius: 2px;
+  outline: 2px solid var(--accent);
+  background-color: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.found:not(.flow *) {
+  position: absolute;
+}
+
 /* Texto invisível sobre a página, só para seleção. Baseado em pdf_viewer.css
    do PDF.js (Mozilla, licença Apache 2.0). */
 .textLayer {
@@ -295,6 +306,10 @@
 .flow mark {
   background: var(--color);
   color: inherit;
+}
+
+.flow mark.found {
+  background: var(--color);
 }
 
 .flow mark.has-note {

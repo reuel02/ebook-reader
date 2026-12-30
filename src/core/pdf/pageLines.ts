@@ -3,31 +3,45 @@ import type { TextItem } from 'pdfjs-dist/types/src/display/api'
 import { buildLines, type PageLines, type TextRunBox } from '@/core/reflow/lines'
 import { loadPageContent } from './pageContent'
 
-const caches = new WeakMap<PDFDocumentProxy, Map<number, Promise<PageLines>>>()
+type LoadLines = (doc: PDFDocumentProxy, pageNumber: number) => Promise<PageLines>
 
-/** Linhas de uma página, para o modo texto. São leves: ficam guardadas até fechar o livro. */
-export function loadPageLines(doc: PDFDocumentProxy, pageNumber: number): Promise<PageLines> {
-  const cache = caches.get(doc) ?? new Map<number, Promise<PageLines>>()
-  caches.set(doc, cache)
-  let promise = cache.get(pageNumber)
-  if (!promise) {
-    promise = readPageLines(doc, pageNumber)
-    cache.set(pageNumber, promise)
-    promise.catch(() => cache.delete(pageNumber))
+/** São leves: ficam guardadas até fechar o livro. */
+function cached(read: LoadLines): LoadLines {
+  const caches = new WeakMap<PDFDocumentProxy, Map<number, Promise<PageLines>>>()
+  return (doc, pageNumber) => {
+    const cache = caches.get(doc) ?? new Map<number, Promise<PageLines>>()
+    caches.set(doc, cache)
+    let promise = cache.get(pageNumber)
+    if (!promise) {
+      promise = read(doc, pageNumber)
+      cache.set(pageNumber, promise)
+      promise.catch(() => cache.delete(pageNumber))
+    }
+    return promise
   }
-  return promise
 }
+
+/** Só as linhas. Não diz se uma página sem texto é uma figura, o que custa caro. */
+export const loadTextLines = cached(readPageLines)
+
+/** Linhas de uma página, para o modo texto. */
+export const loadPageLines = cached(async (doc, pageNumber) => {
+  const lines = await loadTextLines(doc, pageNumber)
+  if (lines.lines.length > 0) return lines
+  return { ...lines, isFigure: await hasDrawing(await doc.getPage(pageNumber)) }
+})
 
 /** Páginas de `first` a `last`. Uma página ilegível conta como vazia. */
 export async function loadLinesBetween(
   doc: PDFDocumentProxy,
   first: number,
   last: number,
+  load = loadPageLines,
 ): Promise<Map<number, PageLines>> {
   const numbers = Array.from({ length: last - first + 1 }, (_, i) => first + i)
   const pages = await Promise.all(
     numbers.map((page) =>
-      loadPageLines(doc, page).catch(
+      load(doc, page).catch(
         (): PageLines => ({ page, text: '', width: 1, height: 1, lines: [] }),
       ),
     ),
@@ -42,14 +56,12 @@ async function readPageLines(doc: PDFDocumentProxy, pageNumber: number): Promise
   ])
   const viewport = page.getViewport({ scale: 1 })
   const boxes = runs.map((run, i) => toBox(run, index.starts[i]!, viewport))
-  const lines = buildLines(pageNumber, index.text, boxes)
   return {
     page: pageNumber,
     text: index.text,
     width: viewport.width,
     height: viewport.height,
-    lines,
-    isFigure: lines.length === 0 && (await hasDrawing(page)),
+    lines: buildLines(pageNumber, index.text, boxes),
   }
 }
 

@@ -130,6 +130,8 @@ export interface PageText {
   page: number
   extractionVersion: number
   text: string
+  /** Cabeçalho, rodapé e número da página, que a busca ignora. */
+  furniture: [number, number][]
 }
 
 export type SyncedTable =

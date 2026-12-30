@@ -1,8 +1,9 @@
-import { memo, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { memo, use, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import type { FlowBlock, Piece, TextBlock } from '@/core/reflow/blocks'
 import { anchorRangeOnPage } from '@/core/text/anchor'
 import type { Annotation, HighlightColor } from '@/data/schema'
 import { secondaryButton } from '@/ui/buttons'
+import { FoundContext } from './foundContext'
 import { registerTextPages, type PageTextLayer } from './textSelection'
 import type { SectionContent } from './useSections'
 
@@ -42,11 +43,16 @@ function marksByPage(
   return result
 }
 
-/** Divide um pedaço nas bordas dos destaques; onde dois se cruzam, vale o mais novo. */
-function splitPiece({ start, text }: Piece, marks: readonly Mark[]) {
+/** Divide um pedaço nas bordas das marcas; onde dois destaques se cruzam, vale o mais novo. */
+function splitPiece(
+  { start, text }: Piece,
+  marks: readonly Mark[],
+  found: readonly [number, number] | undefined,
+) {
   const end = start + text.length
   const cuts = new Set([start, end])
-  for (const { from, to } of marks) {
+  const ranges = marks.map(({ from, to }) => [from, to] as const)
+  for (const [from, to] of found ? [...ranges, found] : ranges) {
     if (from > start && from < end) cuts.add(from)
     if (to > start && to < end) cuts.add(to)
   }
@@ -55,6 +61,7 @@ function splitPiece({ start, text }: Piece, marks: readonly Mark[]) {
     start: from,
     text: text.slice(from - start, sorted[i + 1]! - start),
     mark: marks.findLast((m) => m.from <= from && m.to > from),
+    isFound: found !== undefined && found[0] <= from && found[1] > from,
   }))
 }
 
@@ -67,23 +74,30 @@ function renderPieces({ pieces }: TextBlock, marks: ReadonlyMap<number, Mark[]>)
 }
 
 function PieceText({ piece, marks }: { piece: Piece; marks: readonly Mark[] }) {
+  const found = use(FoundContext)
+  const range = found?.page === piece.page ? found.range : undefined
   return (
     <>
       {piece.spaceBefore && ' '}
-      {splitPiece(piece, marks).map(({ start, text, mark }) =>
+      {splitPiece(piece, marks, range).map(({ start, text, mark, isFound }) =>
         mark ? (
           <mark
             key={start}
             data-p={piece.page}
             data-o={start}
             data-highlight={mark.id}
-            className={mark.hasNote ? 'has-note' : undefined}
+            className={`${mark.hasNote ? 'has-note' : ''} ${isFound ? 'found' : ''}`}
             style={{ '--color': `var(--hl-${mark.color})` } as CSSProperties}
           >
             {text}
           </mark>
         ) : (
-          <span key={start} data-p={piece.page} data-o={start}>
+          <span
+            key={start}
+            data-p={piece.page}
+            data-o={start}
+            className={isFound ? 'found' : undefined}
+          >
             {text}
           </span>
         ),

@@ -175,6 +175,38 @@ test('lê e anota sem internet, e as notas divergentes sobrevivem', async ({ pag
   }
 })
 
+test('coleções e tempo de leitura chegam ao outro aparelho', async ({ page, newDevice }) => {
+  const user = await newUser()
+  await firstDevice(page, user)
+  await page.getByRole('button', { name: 'Criar uma coleção' }).click()
+  await sheet(page).getByLabel('Nome').fill('Ficção')
+  await sheet(page).getByRole('checkbox').check()
+  await sheet(page).getByRole('button', { name: 'Salvar', exact: true }).click()
+  await expect(page.getByText('Ficção (1)')).toBeVisible()
+  // Menos de 10 segundos não contam como leitura.
+  await openBook(page, 'O Romance de Teste')
+  await page.waitForTimeout(11_000)
+  await backToLibrary(page)
+  await expect(page.getByText('menos de 1 min de leitura hoje')).toBeVisible()
+  await sync(page)
+
+  const other = await newDevice()
+  await other.goto('/')
+  await signIn(other, user)
+  await expect(other.getByText('Ficção (1)')).toBeVisible()
+  await expect(other.getByText('menos de 1 min de leitura hoje')).toBeVisible()
+
+  // A exclusão também chega, e os livros ficam.
+  await other.getByText('Ficção (1)').click()
+  await other.getByRole('button', { name: 'Editar a coleção Ficção' }).click()
+  await other.getByRole('button', { name: 'Excluir coleção' }).click()
+  await other.getByRole('button', { name: 'Excluir coleção' }).click()
+  await sync(other)
+  await sync(page)
+  await expect(page.getByRole('button', { name: 'Criar uma coleção' })).toBeVisible()
+  await expect(books(page).getByRole('listitem')).toHaveCount(1)
+})
+
 test('pergunta se quer ir para a página do outro aparelho', async ({ page, newDevice }) => {
   const user = await newUser()
   await firstDevice(page, user)

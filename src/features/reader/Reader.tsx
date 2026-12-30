@@ -9,6 +9,7 @@ import {
   Hash,
   List,
   NotebookPen,
+  Search,
   TextInitial,
   Undo2,
   X,
@@ -28,6 +29,7 @@ import { compareAnnotations, groupByPage } from '@/core/annotations/list'
 import { annotationsToMarkdown } from '@/core/annotations/markdown'
 import { chapterPages, currentEntry, readOutline, type OutlineEntry } from '@/core/pdf/outline'
 import { loadPageContent, yOfOffset } from '@/core/pdf/pageContent'
+import type { Match } from '@/core/pdf/bookText'
 import { loadLinesBetween } from '@/core/pdf/pageLines'
 import { statusAfterMove } from '@/core/reader/progress'
 import { readableRange } from '@/core/reflow/sections'
@@ -50,6 +52,7 @@ import { Sheet } from '@/ui/Sheet'
 import { useMediaQuery } from '@/ui/useMediaQuery'
 import { AnnotationSheet } from './AnnotationSheet'
 import { AppearancePanel, SCANNED_NOTICE } from './AppearancePanel'
+import { FoundContext } from './foundContext'
 import { GoToPage } from './GoToPage'
 import { highlightAt, pagePointAt } from './highlights'
 import { NotesPanel } from './NotesPanel'
@@ -58,14 +61,18 @@ import { PagedView } from './PagedView'
 import { PageSlider } from './PageSlider'
 import { pointOf } from './pointOf'
 import { ScrollView } from './ScrollView'
+import { SearchPanel } from './SearchPanel'
+import { SearchStepper } from './SearchStepper'
 import { SelectionBar } from './SelectionBar'
 import { rangeToPoints } from './textSelection'
 import { Preparing, TextView } from './TextView'
+import { useBookSearch } from './useBookSearch'
 import { useCrop } from './useCrop'
 import { useElementSize } from './useElementSize'
 import { useFullscreen } from './useFullscreen'
 import { clampZoom, type TapPoint, type TapZone } from './useGestures'
 import { usePositionSaver } from './usePositionSaver'
+import { usePace, useReadingTime } from './useReadingTime'
 import { useWakeLock } from './useWakeLock'
 import type { NavTarget, ReadingPoint, ViewHandle } from './viewTypes'
 
@@ -79,10 +86,11 @@ interface ReaderProps {
   startedAt: number
 }
 
-type Panel = 'outline' | 'notes' | 'appearance' | 'goto'
+type Panel = 'outline' | 'search' | 'notes' | 'appearance' | 'goto'
 
 const panelTitles = {
   outline: 'Sumário',
+  search: 'Buscar no livro',
   notes: 'Notas e destaques',
   appearance: 'Aparência',
 } as const
@@ -116,7 +124,9 @@ export function Reader({ book, doc, layout, start, startMode, startedAt }: Reade
   const [origin, setOrigin] = useState<{ point: ReadingPoint; turns: number } | null>(null)
   const [outline, setOutline] = useState<OutlineEntry[] | null>(null)
 
-  const [editing, setEditing] = useState<{ annotation: Annotation; focusNote: boolean } | null>(null)
+  const [editing, setEditing] = useState<{ annotation: Annotation; focusNote: boolean } | null>(
+    null,
+  )
   const [isPlacingNote, setIsPlacingNote] = useState(false)
   const [undo, setUndo] = useState<Annotation | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -125,10 +135,16 @@ export function Reader({ book, doc, layout, start, startMode, startedAt }: Reade
   const elsewhere = useLiveQuery(() => findNewerElsewhere(book.id, seenAt), [book.id, seenAt])
   const isElsewhere = elsewhere !== undefined && elsewhere.page !== page
 
-  const annotations =
-    useLiveQuery(() => listAnnotations(book.id), [book.id]) ?? NO_ANNOTATIONS
+  const annotations = useLiveQuery(() => listAnnotations(book.id), [book.id]) ?? NO_ANNOTATIONS
   const annotationsByPage = useMemo(() => groupByPage(annotations), [annotations])
   const isBookmarked = annotationsByPage.get(page)?.some((a) => a.type === 'bookmark') ?? false
+
+  const search = useBookSearch(book.id, doc, pageCount)
+  const [chosenMatch, setChosenMatch] = useState<Match | null>(null)
+  // Outra busca traz outros resultados: o escolhido deixa de valer sozinho.
+  const matchIndex = chosenMatch ? search.matches.indexOf(chosenMatch) : -1
+  const wantedMatch = useRef<Match | null>(null)
+  const currentMatch = matchIndex < 0 ? null : chosenMatch
 
   const point = useRef<ReadingPoint>(target)
   const status = useRef(book.status)
@@ -140,6 +156,8 @@ export function Reader({ book, doc, layout, start, startMode, startedAt }: Reade
   const crop = useCrop(book.id, doc, layout.margins, prefs.cropMargins)
   const [, toggleFullscreen] = useFullscreen()
   useWakeLock(prefs.keepAwake)
+  const countMove = useReadingTime(book.id)
+  const pace = usePace(book.id)
 
   useEffect(() => {
     let cancelled = false
@@ -176,21 +194,25 @@ export function Reader({ book, doc, layout, start, startMode, startedAt }: Reade
       if (next.page === from) return
       setPage(next.page)
       updateStatus(from, next.page)
+      countMove(from, next.page)
       if (Math.abs(next.page - from) === 1) {
         setOrigin((old) =>
           old && old.turns + 1 < TURNS_TO_FORGET ? { ...old, turns: old.turns + 1 } : null,
         )
       }
     },
-    [save, updateStatus],
+    [save, updateStatus, countMove],
   )
 
-  const goTo = useCallback((next: ReadingPoint) => {
-    point.current = next
-    setPage(next.page)
-    setTarget((old) => ({ ...next, id: old.id + 1 }))
-    save(next)
-  }, [save])
+  const goTo = useCallback(
+    (next: ReadingPoint) => {
+      point.current = next
+      setPage(next.page)
+      setTarget((old) => ({ ...next, id: old.id + 1 }))
+      save(next)
+    },
+    [save],
+  )
 
   const turn = useCallback(
     (direction: 1 | -1) => {
@@ -199,11 +221,12 @@ export function Reader({ book, doc, layout, start, startMode, startedAt }: Reade
       if (to < 1 || to > pageCount) return
       goTo({ page: to, y: 0 })
       updateStatus(from, to)
+      countMove(from, to)
       setOrigin((old) =>
         old && old.turns + 1 < TURNS_TO_FORGET ? { ...old, turns: old.turns + 1 } : null,
       )
     },
-    [goTo, pageCount, updateStatus],
+    [goTo, pageCount, updateStatus, countMove],
   )
 
   const jump = useCallback(
@@ -216,8 +239,10 @@ export function Reader({ book, doc, layout, start, startMode, startedAt }: Reade
       // Ao procurar com vários saltos, "voltar" leva ao ponto antes do primeiro.
       setOrigin((old) => ({ point: old?.point ?? from, turns: 0 }))
       goTo({ page: to, y: 0, ...at })
+      // Um salto não é leitura: só zera o tempo da página.
+      countMove(to, to)
     },
-    [goTo],
+    [goTo, countMove],
   )
 
   const highlight = async (range: Range, color: HighlightColor, openNote: boolean) => {
@@ -263,6 +288,23 @@ export function Reader({ book, doc, layout, start, startMode, startedAt }: Reade
       ? await yOfOffset(doc, to, anchor.start.offset).catch(() => 0)
       : (annotation.point?.y ?? 0)
     jump(to, { y, offset: anchor?.start.offset })
+  }
+
+  const showMatch = async (match: Match) => {
+    setChosenMatch(match)
+    wantedMatch.current = match
+    const offset = match.range[0]
+    const y = await yOfOffset(doc, match.page, offset).catch(() => 0)
+    // Em toques seguidos, só o último leva à página.
+    if (wantedMatch.current === match) jump(match.page, { y, offset })
+  }
+
+  const stepMatch = (direction: 1 | -1) => {
+    // Sem resultado escolhido, começa pelo primeiro a partir da página atual.
+    const from = search.matches.findIndex((m) => m.page >= page)
+    const to = matchIndex >= 0 ? matchIndex + direction : Math.max(0, from)
+    const match = search.matches[to]
+    if (match) void showMatch(match)
   }
 
   const deleteAnnotation = (annotation: Annotation) => {
@@ -321,11 +363,22 @@ export function Reader({ book, doc, layout, start, startMode, startedAt }: Reade
     else setZoom((z) => clampZoom(z + direction * 0.25))
   }
 
+  const openSearch = () => {
+    setPanel('search')
+    // Com o painel já aberto, só devolve o foco ao campo.
+    document.querySelector<HTMLElement>('[role=search] input')?.focus()
+  }
+
   const togglePanel = (name: Panel) => setPanel((open) => (open === name ? null : name))
 
   const onKeyDown = useEffectEvent((e: KeyboardEvent) => {
     const element = e.target as HTMLElement
     if (document.querySelector('dialog[open]')) return
+    // A busca do navegador não enxerga as páginas que não estão na tela.
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+      e.preventDefault()
+      return openSearch()
+    }
     if (element.closest('input:not([type=radio],[type=checkbox]), select, textarea')) return
     if (e.metaKey || e.ctrlKey || e.altKey) return
     // Setas trocam a opção e Espaço aciona o botão quando um controle tem o foco.
@@ -351,6 +404,7 @@ export function Reader({ book, doc, layout, start, startMode, startedAt }: Reade
       g: () => togglePanel('goto'),
       a: () => togglePanel('appearance'),
       n: () => togglePanel('notes'),
+      '/': openSearch,
       b: () => void toggleBookmark(book.id, page),
       m: toggleControls,
       f: toggleFullscreen,
@@ -382,6 +436,12 @@ export function Reader({ book, doc, layout, start, startMode, startedAt }: Reade
     setTarget((old) => ({ ...point.current, id: old.id + 1 }))
   }
 
+  const closeOnPhone = () => {
+    if (isWide) return
+    setPanel(null)
+    setShowControls(false)
+  }
+
   let panelContent: ReactNode = null
   if (panel === 'outline') {
     panelContent = (
@@ -390,19 +450,26 @@ export function Reader({ book, doc, layout, start, startMode, startedAt }: Reade
         page={page}
         onSelect={(to) => {
           jump(to)
-          if (!isWide) {
-            setPanel(null)
-            setShowControls(false)
-          }
+          closeOnPhone()
         }}
       />
     )
+  } else if (panel === 'search') {
+    panelContent = (
+      <SearchPanel
+        search={search}
+        hasText={layout.hasText}
+        current={currentMatch}
+        chapterOf={chapterOf}
+        onSelect={(match) => {
+          void showMatch(match)
+          closeOnPhone()
+        }}
+        onSubmit={isWide ? () => stepMatch(1) : undefined}
+        onEscape={isWide ? () => setPanel(null) : undefined}
+      />
+    )
   } else if (panel === 'notes') {
-    const closeOnPhone = () => {
-      if (isWide) return
-      setPanel(null)
-      setShowControls(false)
-    }
     panelContent = (
       <NotesPanel
         annotations={annotations}
@@ -472,44 +539,46 @@ export function Reader({ book, doc, layout, start, startMode, startedAt }: Reade
           ref={stage}
           className="absolute inset-x-0 top-0 bottom-[calc(1.75rem+max(0rem,env(safe-area-inset-bottom)-0.75rem))] lg:top-3"
         >
-          {area && area.width > 0 && mode === 'text' && !chapters && <Preparing />}
-          {area && area.width > 0 && mode === 'text' && chapters && (
-            <TextView
-              key={prefs.flow}
-              ref={view}
-              doc={doc}
-              pageCount={pageCount}
-              chapters={chapters}
-              area={area}
-              target={target}
-              onMove={onMove}
-              onTap={onTap}
-              annotations={annotationsByPage}
-              onShowPage={(to) => showInMode('page', { page: to, y: 0 })}
-            />
-          )}
-          {area && area.width > 0 && mode === 'page' && (
-            <View
-              key={prefs.flow}
-              ref={view}
-              doc={doc}
-              pageSizes={layout.pageSizes}
-              marginsFor={crop.marginsFor}
-              onMargins={crop.onMargins}
-              hasText={layout.hasText}
-              area={area}
-              fit={prefs.fit}
-              zoom={zoom}
-              onZoom={setZoom}
-              target={target}
-              page={page}
-              onMove={onMove}
-              onTurn={turn}
-              onTap={onTap}
-              annotations={annotationsByPage}
-              onOpenAnnotation={openAnnotation}
-            />
-          )}
+          <FoundContext value={currentMatch}>
+            {area && area.width > 0 && mode === 'text' && !chapters && <Preparing />}
+            {area && area.width > 0 && mode === 'text' && chapters && (
+              <TextView
+                key={prefs.flow}
+                ref={view}
+                doc={doc}
+                pageCount={pageCount}
+                chapters={chapters}
+                area={area}
+                target={target}
+                onMove={onMove}
+                onTap={onTap}
+                annotations={annotationsByPage}
+                onShowPage={(to) => showInMode('page', { page: to, y: 0 })}
+              />
+            )}
+            {area && area.width > 0 && mode === 'page' && (
+              <View
+                key={prefs.flow}
+                ref={view}
+                doc={doc}
+                pageSizes={layout.pageSizes}
+                marginsFor={crop.marginsFor}
+                onMargins={crop.onMargins}
+                hasText={layout.hasText}
+                area={area}
+                fit={prefs.fit}
+                zoom={zoom}
+                onZoom={setZoom}
+                target={target}
+                page={page}
+                onMove={onMove}
+                onTurn={turn}
+                onTap={onTap}
+                annotations={annotationsByPage}
+                onOpenAnnotation={openAnnotation}
+              />
+            )}
+          </FoundContext>
         </div>
 
         <p
@@ -542,9 +611,9 @@ export function Reader({ book, doc, layout, start, startMode, startedAt }: Reade
           </div>
         )}
 
-        {(origin || undo || notice || isElsewhere) && (
+        {(origin || undo || notice || isElsewhere || currentMatch) && (
           <div
-            className={`pointer-events-none absolute inset-x-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto transition-[bottom] ${showControls ? 'bottom-[calc(10rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(2.25rem+env(safe-area-inset-bottom))]'}`}
+            className={`pointer-events-none absolute inset-x-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto transition-[bottom] ${!showControls ? 'bottom-[calc(2.25rem+env(safe-area-inset-bottom))]' : pace === null ? 'bottom-[calc(10rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(11.25rem+env(safe-area-inset-bottom))]'}`}
           >
             {notice && (
               <p
@@ -601,6 +670,15 @@ export function Reader({ book, doc, layout, start, startMode, startedAt }: Reade
                   Desfazer
                 </button>
               </div>
+            )}
+            {currentMatch && (
+              <SearchStepper
+                index={matchIndex}
+                count={search.matches.length}
+                onStep={stepMatch}
+                onOpen={() => setPanel('search')}
+                onClose={() => setChosenMatch(null)}
+              />
             )}
             {origin && (
               <button
@@ -702,11 +780,21 @@ export function Reader({ book, doc, layout, start, startMode, startedAt }: Reade
           aria-label="Controles de leitura"
           className={`absolute inset-x-0 bottom-0 z-20 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] transition-opacity duration-150 ${showControls ? '' : 'opacity-0'}`}
         >
-          <PageSlider page={page} pageCount={pageCount} chapterOf={chapterOf} onJump={jump} />
-          <div className="mx-auto grid max-w-lg grid-cols-4 px-2 pb-1">
+          <PageSlider
+            page={page}
+            pageCount={pageCount}
+            pace={pace}
+            chapterOf={chapterOf}
+            onJump={jump}
+          />
+          <div className="mx-auto grid max-w-lg grid-cols-5 px-1 pb-1">
             <button type="button" className={barButton} onClick={() => togglePanel('outline')}>
               <List aria-hidden className="size-5 shrink-0" />
               Sumário
+            </button>
+            <button type="button" className={barButton} onClick={() => togglePanel('search')}>
+              <Search aria-hidden className="size-5 shrink-0" />
+              Buscar
             </button>
             <button type="button" className={barButton} onClick={() => togglePanel('notes')}>
               <NotebookPen aria-hidden className="size-5 shrink-0" />
@@ -750,7 +838,11 @@ export function Reader({ book, doc, layout, start, startMode, startedAt }: Reade
         />
       )}
       {panel && panel !== 'goto' && !isWide && (
-        <Sheet title={panelTitles[panel]} onClose={() => setPanel(null)}>
+        <Sheet
+          title={panelTitles[panel]}
+          isTall={panel === 'search'}
+          onClose={() => setPanel(null)}
+        >
           {panelContent}
         </Sheet>
       )}

@@ -25,6 +25,14 @@ function measure({ runs, starts }: PageTextLayer, from: number, to: number): Rec
   return mergeLineRects(rects)
 }
 
+/** Põe um elemento sobre um retângulo, com medidas relativas à página. */
+function placeOver(element: HTMLElement, rect: Rect, bounds: DOMRect): void {
+  element.style.left = `${((rect.left - bounds.left) / bounds.width) * 100}%`
+  element.style.top = `${((rect.top - bounds.top) / bounds.height) * 100}%`
+  element.style.width = `${((rect.right - rect.left) / bounds.width) * 100}%`
+  element.style.height = `${((rect.bottom - rect.top) / bounds.height) * 100}%`
+}
+
 /** Pinta os destaques de uma página, com medidas relativas a ela. */
 export function paintHighlights(
   host: HTMLElement,
@@ -42,17 +50,31 @@ export function paintHighlights(
       const mark = document.createElement('span')
       mark.dataset.highlight = id
       if (note.trim()) mark.className = 'has-note'
-      mark.style.cssText = [
-        `--color: var(--hl-${color})`,
-        `left: ${((rect.left - bounds.left) / bounds.width) * 100}%`,
-        `top: ${((rect.top - bounds.top) / bounds.height) * 100}%`,
-        `width: ${((rect.right - rect.left) / bounds.width) * 100}%`,
-        `height: ${((rect.bottom - rect.top) / bounds.height) * 100}%`,
-      ].join(';')
+      mark.style.setProperty('--color', `var(--hl-${color})`)
+      placeOver(mark, rect, bounds)
       marks.push(mark)
     }
   }
   host.replaceChildren(...marks)
+}
+
+/** Marca o resultado da busca em que a pessoa está. */
+export function paintFound(
+  host: HTMLElement,
+  page: HTMLElement,
+  layer: PageTextLayer,
+  range: [number, number] | undefined,
+): void {
+  const bounds = page.getBoundingClientRect()
+  const rects = range ? measure(layer, ...range) : []
+  host.replaceChildren(
+    ...rects.map((rect) => {
+      const mark = document.createElement('span')
+      mark.className = 'found'
+      placeOver(mark, rect, bounds)
+      return mark
+    }),
+  )
 }
 
 /** Folga em volta do destaque, porque a linha é mais fina que o dedo. */

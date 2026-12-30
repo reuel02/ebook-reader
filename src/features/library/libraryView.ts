@@ -47,7 +47,18 @@ const normalize = (text: string) =>
 
 export function filterAndSort(
   books: LibraryBook[],
-  { query, status, sort }: { query: string; status: BookStatus | 'all'; sort: SortOrder },
+  {
+    query,
+    status,
+    sort,
+    only,
+  }: {
+    query: string
+    status: BookStatus | 'all'
+    sort: SortOrder
+    /** Livros da coleção escolhida; sem ela, valem todos. */
+    only?: ReadonlySet<string>
+  },
 ): LibraryBook[] {
   const words = normalize(query).split(/\s+/).filter(Boolean)
   const byTitle = (a: LibraryBook, b: LibraryBook) =>
@@ -59,6 +70,7 @@ export function filterAndSort(
   }
   return books
     .filter(({ book }) => {
+      if (only && !only.has(book.id)) return false
       if (status !== 'all' && book.status !== status) return false
       const text = normalize(`${book.title} ${book.author}`)
       return words.every((word) => text.includes(word))

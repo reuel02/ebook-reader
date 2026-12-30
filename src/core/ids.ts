@@ -3,8 +3,8 @@ export async function sha256Hex(data: ArrayBuffer): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-/** Transforma o hash do arquivo em um UUID válido (versão 8, de uso livre). */
-export function bookIdFromHash(sha256: string): string {
+/** Transforma um hash (do arquivo, no caso dos livros) em um UUID válido (versão 8, de uso livre). */
+export function uuidFromHash(sha256: string): string {
   const hex = sha256.slice(0, 32).split('')
   hex[12] = '8'
   hex[16] = ((parseInt(hex[16]!, 16) & 0x3) | 0x8).toString(16)
