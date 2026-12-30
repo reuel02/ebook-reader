@@ -99,3 +99,31 @@ export async function touch(page: Page, type: string, points: [number, number][]
     [type, points] as const,
   )
 }
+
+export const pageFrame = (page: Page, n: number) =>
+  page.getByRole('group', { name: `Página ${n}`, exact: true })
+
+/** Seleciona do trecho `from` ao trecho `to` da camada de texto. */
+export async function selectRuns(page: Page, n: number, from: number, to = from, endPage = n) {
+  await expect(pageFrame(page, endPage).locator('.textLayer .endOfContent')).toBeAttached()
+  await page.evaluate(
+    ([n, from, to, endPage]) => {
+      const run = (p: number, i: number) =>
+        document.querySelectorAll(`[data-page="${p}"] .textLayer > span`)[i]!.firstChild!
+      const last = run(endPage, to)
+      document
+        .getSelection()!
+        .setBaseAndExtent(run(n, from), 0, last, last.textContent!.length)
+    },
+    [n, from, to, endPage] as const,
+  )
+}
+
+export const selectionBar = (page: Page) => page.getByRole('toolbar', { name: 'Texto selecionado' })
+export const marks = (page: Page, n = 1) => pageFrame(page, n).locator('[data-highlight]')
+
+export async function tapFirstMark(page: Page, n = 1) {
+  const box = (await marks(page, n).first().boundingBox())!
+  const { width, height } = page.viewportSize()!
+  await tapAt(page, (box.x + box.width / 2) / width, (box.y + box.height / 2) / height)
+}

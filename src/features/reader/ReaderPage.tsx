@@ -1,16 +1,16 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { rememberOpenBook } from '@/app/lastBook'
 import { openPdf, PdfError, type OpenPdf } from '@/core/pdf/document'
-import { EXTRACTION_VERSION } from '@/core/text/pageText'
 import { db } from '@/data/db'
 import { loadPosition } from '@/data/positions'
 import type { Book, BookLayout, ReadingPosition } from '@/data/schema'
 import { primaryButton } from '@/ui/buttons'
 import { Message } from '@/ui/Message'
+import { MissingFile } from './MissingFile'
+import { pointOf } from './pointOf'
 import { Reader } from './Reader'
-import type { ReadingPoint } from './viewTypes'
 
 /**
  * Só marca o livro para reabrir sozinho depois que ele se mostrou estável. Se um
@@ -18,11 +18,12 @@ import type { ReadingPoint } from './viewTypes'
  */
 const STABLE_AFTER = 1500
 
-type Problem = 'missing' | 'no-file' | 'password' | 'corrupt' | 'unknown'
+type Problem = 'missing' | 'password' | 'corrupt' | 'unknown'
 
 type State =
   | { status: 'loading' }
   | { status: 'error'; problem: Problem }
+  | { status: 'no-file'; book: Book }
   | {
       status: 'ready'
       book: Book
@@ -35,10 +36,6 @@ const problems: Record<Problem, { title: string; text: string }> = {
   missing: {
     title: 'Livro não encontrado',
     text: 'Ele pode ter sido excluído deste aparelho.',
-  },
-  'no-file': {
-    title: 'Este livro não está neste aparelho',
-    text: 'Adicione o mesmo PDF de novo para continuar de onde parou.',
   },
   password: {
     title: 'PDF protegido por senha',
@@ -54,14 +51,6 @@ const problems: Record<Problem, { title: string; text: string }> = {
   },
 }
 
-function startOf(position: ReadingPosition | undefined): ReadingPoint {
-  if (!position) return { page: 1, y: 0 }
-  const { page, y, textOffset, extractionVersion, mode } = position
-  // No modo página vale a altura exata; no modo texto, a letra exata.
-  const isUsable = mode === 'text' && extractionVersion === EXTRACTION_VERSION
-  return { page, y, offset: (isUsable ? textOffset : null) ?? undefined }
-}
-
 export function ReaderPage() {
   const { bookId = '' } = useParams()
   return <BookLoader key={bookId} bookId={bookId} />
@@ -69,6 +58,8 @@ export function ReaderPage() {
 
 function BookLoader({ bookId }: { bookId: string }) {
   const [state, setState] = useState<State>({ status: 'loading' })
+  const [downloads, setDownloads] = useState(0)
+  const reload = useCallback(() => setDownloads((n) => n + 1), [])
 
   useEffect(() => {
     let cancelled = false
@@ -83,7 +74,7 @@ function BookLoader({ bookId }: { bookId: string }) {
         db.layouts.get(bookId),
       ])
       if (!book || book.deletedAt) return { status: 'error', problem: 'missing' }
-      if (!file || !layout) return { status: 'error', problem: 'no-file' }
+      if (!file || !layout) return { status: 'no-file', book }
       const position = await loadPosition(bookId)
       pdf = await openPdf(file.blob)
       return { status: 'ready', book, layout, position, doc: pdf.doc }
@@ -108,9 +99,10 @@ function BookLoader({ bookId }: { bookId: string }) {
       clearTimeout(stableTimer)
       void pdf?.close()
     }
-  }, [bookId])
+  }, [bookId, downloads])
 
   if (state.status === 'loading') return <Message>Abrindo o livro…</Message>
+  if (state.status === 'no-file') return <MissingFile book={state.book} onReady={reload} />
   if (state.status === 'error') {
     const { title, text } = problems[state.problem]
     return (
@@ -127,8 +119,9 @@ function BookLoader({ bookId }: { bookId: string }) {
       book={state.book}
       doc={state.doc}
       layout={state.layout}
-      start={startOf(state.position)}
+      start={state.position ? pointOf(state.position) : { page: 1, y: 0 }}
       startMode={state.position?.mode ?? 'page'}
+      startedAt={state.position?.updatedAt ?? 0}
     />
   )
 }

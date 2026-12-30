@@ -41,6 +41,7 @@ import {
   toggleBookmark,
 } from '@/data/annotations'
 import { setStatus } from '@/data/books'
+import { findNewerElsewhere } from '@/data/positions'
 import type { Annotation, Book, BookLayout, HighlightColor, ReaderMode } from '@/data/schema'
 import { clampTextSize, setPrefs, usePrefs, type Prefs } from '@/features/settings/prefs'
 import { iconButton, quietButton } from '@/ui/buttons'
@@ -55,6 +56,7 @@ import { NotesPanel } from './NotesPanel'
 import { OutlinePanel } from './OutlinePanel'
 import { PagedView } from './PagedView'
 import { PageSlider } from './PageSlider'
+import { pointOf } from './pointOf'
 import { ScrollView } from './ScrollView'
 import { SelectionBar } from './SelectionBar'
 import { rangeToPoints } from './textSelection'
@@ -73,6 +75,8 @@ interface ReaderProps {
   layout: BookLayout
   start: ReadingPoint
   startMode: ReaderMode
+  /** Quando foi gravada a posição em que o livro abriu; 0 se nunca foi lido. */
+  startedAt: number
 }
 
 type Panel = 'outline' | 'notes' | 'appearance' | 'goto'
@@ -92,7 +96,7 @@ const barButton = `${quietButton} flex-col gap-0.5 px-1 py-1.5 text-sm`
 /** Viradas de página até o "voltar" sumir sozinho: a pessoa já ficou no destino. */
 const TURNS_TO_FORGET = 5
 
-export function Reader({ book, doc, layout, start, startMode }: ReaderProps) {
+export function Reader({ book, doc, layout, start, startMode, startedAt }: ReaderProps) {
   const navigate = useNavigate()
   const prefs = usePrefs()
   const isWide = useMediaQuery('(min-width: 1024px)')
@@ -116,6 +120,10 @@ export function Reader({ book, doc, layout, start, startMode }: ReaderProps) {
   const [isPlacingNote, setIsPlacingNote] = useState(false)
   const [undo, setUndo] = useState<Annotation | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+
+  const [seenAt, setSeenAt] = useState(startedAt)
+  const elsewhere = useLiveQuery(() => findNewerElsewhere(book.id, seenAt), [book.id, seenAt])
+  const isElsewhere = elsewhere !== undefined && elsewhere.page !== page
 
   const annotations =
     useLiveQuery(() => listAnnotations(book.id), [book.id]) ?? NO_ANNOTATIONS
@@ -534,7 +542,7 @@ export function Reader({ book, doc, layout, start, startMode }: ReaderProps) {
           </div>
         )}
 
-        {(origin || undo || notice) && (
+        {(origin || undo || notice || isElsewhere) && (
           <div
             className={`pointer-events-none absolute inset-x-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto transition-[bottom] ${showControls ? 'bottom-[calc(10rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(2.25rem+env(safe-area-inset-bottom))]'}`}
           >
@@ -546,6 +554,36 @@ export function Reader({ book, doc, layout, start, startMode }: ReaderProps) {
                 {notice}
               </p>
             )}
+            {isElsewhere && (
+              <div
+                role="status"
+                className="mx-3 max-w-sm rounded-lg border border-line bg-surface p-2 shadow-md"
+              >
+                <p className="px-2 pt-1 text-pretty">
+                  Em outro aparelho você parou na página {elsewhere.page}.
+                </p>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    className={`${quietButton} px-3`}
+                    onClick={() => setSeenAt(elsewhere.updatedAt)}
+                  >
+                    Ficar aqui
+                  </button>
+                  <button
+                    type="button"
+                    className={`${quietButton} px-3 text-accent!`}
+                    onClick={() => {
+                      const { page: to, ...at } = pointOf(elsewhere)
+                      jump(to, at)
+                      setSeenAt(elsewhere.updatedAt)
+                    }}
+                  >
+                    Ir para a página {elsewhere.page}
+                  </button>
+                </div>
+              </div>
+            )}
             {undo && (
               <div
                 role="status"
@@ -554,7 +592,7 @@ export function Reader({ book, doc, layout, start, startMode }: ReaderProps) {
                 {undo.anchor ? 'Destaque excluído' : 'Nota excluída'}
                 <button
                   type="button"
-                  className={`${quietButton} px-4 text-accent`}
+                  className={`${quietButton} px-4 text-accent!`}
                   onClick={() => {
                     void restoreAnnotation(undo.id)
                     setUndo(null)
@@ -643,7 +681,7 @@ export function Reader({ book, doc, layout, start, startMode }: ReaderProps) {
               </button>
               <button
                 type="button"
-                className={`${quietButton} px-3 text-accent`}
+                className={`${quietButton} px-3 text-accent!`}
                 onClick={() => void placeNote({ page, point: TOP_OF_PAGE })}
               >
                 Pôr no alto da página

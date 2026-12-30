@@ -1,12 +1,15 @@
 import { defineConfig, devices } from '@playwright/test'
 
+// Definida por scripts/cloud-e2e.mjs, que roda só os testes da nuvem.
+const isCloud = !!process.env.SUPABASE_SECRET_KEY
+
 const iPhone = devices['iPhone 11']
 
 export default defineConfig({
-  testDir: 'tests/e2e',
+  testDir: isCloud ? 'tests/cloud' : 'tests/e2e',
   globalSetup: './tests/e2e/fixtures.ts',
   fullyParallel: true,
-  timeout: 20_000,
+  timeout: isCloud ? 60_000 : 20_000,
   forbidOnly: !!process.env.CI,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: { baseURL: 'http://localhost:4173', locale: 'pt-BR' },

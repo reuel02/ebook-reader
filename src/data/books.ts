@@ -82,7 +82,26 @@ export async function updateBook(
 
 export const setStatus = (id: string, status: BookStatus) => updateBook(id, { status })
 
-/** Tira o PDF do aparelho. Anotações e progresso ficam guardados, ocultos. */
+/** PDF baixado da nuvem, com o que foi calculado a partir dele. O registro do livro não muda. */
+export async function storeDownload(
+  id: string,
+  input: Pick<NewBook, 'file' | 'cover' | 'pageSizes' | 'hasText'>,
+): Promise<void> {
+  await db.transaction('rw', [db.books, db.files, db.covers, db.layouts], async () => {
+    const book = await db.books.get(id)
+    if (!book || book.deletedAt) return
+    await db.files.put({ bookId: id, blob: input.file })
+    if (input.cover) await db.covers.put({ bookId: id, blob: input.cover })
+    await db.layouts.put({
+      bookId: id,
+      pageSizes: input.pageSizes,
+      hasText: input.hasText,
+      margins: null,
+    })
+  })
+}
+
+/** Exclui o livro em todos os aparelhos. Anotações e progresso ficam guardados, ocultos. */
 export async function deleteBook(id: string): Promise<void> {
   await db.transaction(
     'rw',
@@ -91,12 +110,28 @@ export async function deleteBook(id: string): Promise<void> {
       const book = await db.books.get(id)
       if (!book) return
       await saveSynced('books', { ...book, deletedAt: Date.now() })
-      await Promise.all([
-        db.files.delete(id),
-        db.covers.delete(id),
-        db.layouts.delete(id),
-        db.pageTexts.where('bookId').equals(id).delete(),
-      ])
+      await clearBookAssets(id)
     },
   )
+}
+
+/** Libera o espaço do PDF neste aparelho. A capa fica, para a biblioteca. */
+export async function removeDownload(id: string): Promise<void> {
+  await db.transaction('rw', [db.files, db.layouts, db.pageTexts], async () => {
+    await Promise.all([
+      db.files.delete(id),
+      db.layouts.delete(id),
+      db.pageTexts.where('bookId').equals(id).delete(),
+    ])
+  })
+}
+
+/** Apaga tudo o que veio do PDF. Chame dentro de uma transação com estas tabelas. */
+export async function clearBookAssets(id: string): Promise<void> {
+  await Promise.all([
+    db.files.delete(id),
+    db.covers.delete(id),
+    db.layouts.delete(id),
+    db.pageTexts.where('bookId').equals(id).delete(),
+  ])
 }

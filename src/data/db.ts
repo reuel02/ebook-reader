@@ -6,6 +6,7 @@ import type {
   BookCover,
   BookFile,
   BookLayout,
+  CloudFile,
   Collection,
   DirtyRecord,
   MetaEntry,
@@ -27,6 +28,7 @@ export class AppDatabase extends Dexie {
   covers!: EntityTable<BookCover, 'bookId'>
   layouts!: EntityTable<BookLayout, 'bookId'>
   pageTexts!: Table<PageText, [string, number, number]>
+  cloudFiles!: EntityTable<CloudFile, 'bookId'>
   dirty!: Table<DirtyRecord, [string, string]>
   meta!: EntityTable<MetaEntry, 'key'>
 
@@ -46,6 +48,7 @@ export class AppDatabase extends Dexie {
       dirty: '[table+recordId]',
       meta: 'key',
     })
+    this.version(2).stores({ cloudFiles: 'bookId' })
   }
 }
 
@@ -53,6 +56,20 @@ export const db = new AppDatabase()
 
 export function newSyncFields(now = Date.now()): SyncFields {
   return { createdAt: now, updatedAt: now, deletedAt: null, rev: null }
+}
+
+/**
+ * Marca um registro como pendente de envio, guardando como ele estava na última
+ * sincronização. Chame antes de gravar a versão nova, na mesma transação.
+ */
+export async function markDirty(table: SyncedTable, recordId: string, now: number): Promise<void> {
+  const pending = await db.dirty.get([table, recordId])
+  let base = pending?.base
+  if (!pending) {
+    const previous = (await db.table(table).get(recordId)) as DirtyRecord['base'] | undefined
+    if (previous && previous.rev !== null) base = previous
+  }
+  await db.dirty.put({ table, recordId, changedAt: now, base })
 }
 
 /**
@@ -65,8 +82,8 @@ export async function saveSynced<T extends SyncFields & { id: string }>(
   now = Date.now(),
 ): Promise<T> {
   const saved = { ...record, updatedAt: now }
+  await markDirty(table, record.id, now)
   await db.table(table).put(saved)
-  await db.dirty.put({ table, recordId: record.id, changedAt: now })
   return saved
 }
 

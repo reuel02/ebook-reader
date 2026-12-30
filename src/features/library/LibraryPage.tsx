@@ -5,10 +5,13 @@ import { Link } from 'react-router'
 import { rememberOpenBook } from '@/app/lastBook'
 import { isInstalled, isIOS } from '@/app/platform'
 import { UpdateNotice } from '@/app/UpdateNotice'
+import { isCloudConfigured } from '@/cloud/client'
+import { useCloudState } from '@/cloud/state'
+import { CloudButton } from '@/features/cloud/CloudButton'
 import { ThemePicker } from '@/features/settings/ThemePicker'
 import { setPrefs, usePrefs } from '@/features/settings/prefs'
 import { db } from '@/data/db'
-import type { Book, BookStatus } from '@/data/schema'
+import type { BookStatus } from '@/data/schema'
 import { iconButton, primaryButton } from '@/ui/buttons'
 import { BackupSection } from './BackupSection'
 import { BookSheet } from './BookSheet'
@@ -47,9 +50,10 @@ export function LibraryPage() {
     return buildLibrary(books, positions, fileIds)
   })
   const { sort } = usePrefs()
+  const { account } = useCloudState()
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<BookStatus | 'all'>('all')
-  const [selected, setSelected] = useState<Book | null>(null)
+  const [selected, setSelected] = useState<LibraryBook | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -70,7 +74,10 @@ export function LibraryPage() {
     <main className="mx-auto min-h-dvh max-w-6xl px-[max(1rem,env(safe-area-inset-left))] pt-[env(safe-area-inset-top)] pb-[calc(6rem+env(safe-area-inset-bottom))]">
       <header className="flex items-center justify-between gap-4 py-3">
         <h1 className="font-serif text-2xl font-medium">Marginália</h1>
-        <ThemePicker compact />
+        <div className="flex items-center gap-1">
+          <CloudButton />
+          <ThemePicker compact />
+        </div>
       </header>
 
       <input
@@ -101,6 +108,11 @@ export function LibraryPage() {
             <Plus aria-hidden className="size-5" />
             Adicionar PDFs
           </button>
+          {isCloudConfigured && !account && (
+            <p className="text-pretty text-muted">
+              Já tem livros em outro aparelho? Toque na nuvem, no alto da tela, e entre na sua conta.
+            </p>
+          )}
           <p className="hidden text-sm text-muted md:block">Ou arraste os arquivos para cá.</p>
         </section>
       )}
@@ -164,7 +176,7 @@ export function LibraryPage() {
               className="mt-6 grid grid-cols-[repeat(auto-fill,minmax(6.25rem,1fr))] gap-x-4 gap-y-5 md:grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] md:gap-x-6 md:gap-y-8"
             >
               {shown.map((item) => (
-                <BookCard key={item.book.id} item={item} onDetails={() => setSelected(item.book)} />
+                <BookCard key={item.book.id} item={item} onDetails={() => setSelected(item)} />
               ))}
             </ul>
           )}
@@ -196,7 +208,7 @@ export function LibraryPage() {
       )}
 
       {selected && (
-        <BookSheet key={selected.id} book={selected} onClose={() => setSelected(null)} />
+        <BookSheet key={selected.book.id} item={selected} onClose={() => setSelected(null)} />
       )}
     </main>
   )

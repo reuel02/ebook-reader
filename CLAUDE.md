@@ -11,6 +11,7 @@ commits e comentários em português; nomes de código em inglês.
 | `npm run dev` | Servidor de desenvolvimento |
 | `npm run check` | Lint, typecheck, testes unitários e build |
 | `npm run build && npm run e2e` | Testes de navegador, sobre o build (`-- --project=celular` ou `desktop`) |
+| `npm run e2e:cloud -- --project=celular` | Testes da nuvem, contra um Supabase real em Docker |
 | `node scripts/icons.mjs` | Refaz os PNGs a partir de `public/icon.svg` |
 
 O projeto `webkit` do Playwright (motor do Safari) só roda no CI. Ele não
@@ -22,14 +23,31 @@ livros reais no repositório: ele é público.
 
 - `src/core`: lógica sem React (PDF, texto, medidas). As funções puras têm teste unitário.
 - `src/data`: Dexie. `schema.ts` é o modelo de dados; os demais arquivos, as operações.
-- `src/features`: telas (`library`, `reader`, `settings`).
+- `src/cloud`: conversa com o Supabase (conta, sincronização, arquivos).
+- `src/features`: telas (`library`, `reader`, `cloud`, `settings`).
+- `supabase`: banco, regras de acesso e o passo a passo para ligar a nuvem (`README.md`).
 - `src/app`: rotas e integração com a plataforma. `src/ui`: componentes comuns.
 
 ## Decisões de arquitetura
 
 - **Sincronização:** todo registro sincronizável é gravado por `saveSynced`, que
-  atualiza `updatedAt` e marca a linha em `dirty`. Exclusão é sempre lógica
-  (`deletedAt`). Tabelas "só neste aparelho" não passam por isso.
+  atualiza `updatedAt` e marca a linha em `dirty`, guardando em `base` como ela
+  estava na última sincronização. Exclusão é sempre lógica (`deletedAt`). Tabelas
+  "só neste aparelho" não passam por isso.
+- **Ordem da sincronização** (`cloud/sync.ts`): recebe (`pull_changes`), depois
+  envia (`push_changes`). O servidor só grava por cima da revisão que o aparelho
+  conhecia; se mudou, devolve a atual e o app junta as duas.
+- **Conflitos** (`data/merge.ts`): junção campo a campo contra a `base`. No mesmo
+  campo, vale o mais recente. Notas divergentes ficam as duas, uma embaixo da
+  outra. Editar prevalece sobre excluir; no livro, só título e autor contam.
+- **Revisões:** dadas por um gatilho, com um contador travado por usuário. Não
+  troque por uma sequência: revisões fora de ordem fariam mudanças se perderem.
+- **Campo novo sincronizado:** migração nova em `supabase/migrations`, tipo em
+  `schema.ts` e conferência em `data/records.ts`. Os nomes viram snake_case sozinhos.
+- **Arquivos na nuvem** (`cloud/files.ts`): `<usuário>/<livro>.pdf` e `.jpg`. O que
+  existe lá é sempre lido do armazenamento; `cloudFiles` é só a última lista. O
+  envio é retomável (TUS). Os PDFs só descem quando a pessoa pede.
+- **Nuvem opcional:** sem as variáveis de `.env.example` no build, ela não aparece.
 - **ID do livro vem do hash do arquivo**, então o mesmo PDF em dois aparelhos é o
   mesmo registro. Readicionar um livro excluído traz de volta progresso e notas.
 - **Texto canônico** (`core/text/pageText.ts`): base das âncoras. Mudou o
@@ -54,7 +72,7 @@ livros reais no repositório: ele é público.
   Safari não segura o texto quando algo acima muda de altura.
 - **Backup** (`data/backup.ts`): junta, nunca substitui. Vale o registro mais
   recente; o que foi excluído aqui volta, menos livros. Campo novo num registro
-  sincronizado precisa entrar também na conferência desse arquivo.
+  sincronizado precisa entrar também em `data/records.ts`.
 - **PDF.js:** sempre a versão `legacy` (a padrão exige Safari muito recente), lida
   aos pedaços do Blob. O desenho fica na thread principal; o modo em worker do
   PDF.js 6.5 é novo e não foi testado no iPhone.
@@ -63,6 +81,8 @@ livros reais no repositório: ele é público.
 - **Reabertura:** no iPhone o app instalado sempre abre em `/`; `app/lastBook.ts`
   leva de volta ao livro que estava aberto.
 - **Service worker** em modo `prompt`: atualização nunca interrompe a leitura.
+- **supabase-js** depois de uma falha de rede passa um minuto sem renovar a sessão;
+  por isso `getAccess` descarta o cliente e cria outro.
 - **CSP** em `vercel.json`, aplicada também no `vite preview`. Ao usar um serviço
   externo, libere o endereço lá.
 - **TypeScript 6**, porque o `typescript-eslint` ainda não aceita o 7.
@@ -81,6 +101,6 @@ livros reais no repositório: ele é público.
 
 1. Base de leitura: pronta
 2. Marcações, painel, exportação e backup em JSON: pronta
-3. Modo texto: **pronta, aguardando aprovação**
-4. Nuvem (Supabase, login com e-mail e senha). Limite do plano gratuito: 50 MB por arquivo, 1 GB no total
+3. Modo texto: pronta
+4. Nuvem (Supabase, login com e-mail e senha): **pronta, aguardando aprovação**. Limite do plano gratuito: 50 MB por arquivo, 1 GB no total
 5. Busca no livro, coleções, estatísticas e polimento

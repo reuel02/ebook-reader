@@ -8,18 +8,11 @@ export type ImportOutcome =
   | { kind: 'added' | 'restored'; bookId: string; title: string; hasText: boolean }
   | { kind: 'duplicate'; bookId: string; title: string }
 
-export async function importPdf(
-  file: File,
-  onProgress?: (fraction: number) => void,
-): Promise<ImportOutcome> {
-  const data = await file.arrayBuffer()
-  const sha256 = await sha256Hex(data)
-  const duplicate = await findDuplicate(sha256)
-  if (duplicate) return { kind: 'duplicate', bookId: duplicate.id, title: duplicate.title }
-
+/** O que se calcula do PDF uma única vez, ao trazê-lo para o aparelho. */
+export async function readPdf(data: ArrayBuffer, onProgress?: (fraction: number) => void) {
   // Cópia própria: o File original aponta para um arquivo que pode sumir.
-  const blob = new Blob([data], { type: 'application/pdf' })
-  const pdf = await openPdf(blob)
+  const file = new Blob([data], { type: 'application/pdf' })
+  const pdf = await openPdf(file)
   try {
     const { doc } = pdf
     const pageSizes = await readPageSizes(doc, onProgress)
@@ -29,20 +22,35 @@ export async function importPdf(
       (metadata) => metadata.info,
       () => ({}),
     )
-    const { book, restored } = await addBook({
-      sha256,
-      fileName: file.name,
-      title: chooseTitle(info.Title, file.name),
-      author: chooseAuthor(info.Author),
-      pageCount: doc.numPages,
-      file: blob,
-      cover,
-      pageSizes,
-      hasText,
-    })
-    return { kind: restored ? 'restored' : 'added', bookId: book.id, title: book.title, hasText }
+    return { file, pageSizes, cover, hasText, info }
   } finally {
     await pdf.close()
+  }
+}
+
+export async function importPdf(
+  file: File,
+  onProgress?: (fraction: number) => void,
+): Promise<ImportOutcome> {
+  const data = await file.arrayBuffer()
+  const sha256 = await sha256Hex(data)
+  const duplicate = await findDuplicate(sha256)
+  if (duplicate) return { kind: 'duplicate', bookId: duplicate.id, title: duplicate.title }
+
+  const { info, ...content } = await readPdf(data, onProgress)
+  const { book, restored } = await addBook({
+    ...content,
+    sha256,
+    fileName: file.name,
+    title: chooseTitle(info.Title, file.name),
+    author: chooseAuthor(info.Author),
+    pageCount: content.pageSizes.length,
+  })
+  return {
+    kind: restored ? 'restored' : 'added',
+    bookId: book.id,
+    title: book.title,
+    hasText: content.hasText,
   }
 }
 

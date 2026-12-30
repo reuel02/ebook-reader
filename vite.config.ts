@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+import { loadEnv } from 'vite'
 import { defineConfig } from 'vitest/config'
 import { VitePWA } from 'vite-plugin-pwa'
 
@@ -17,6 +18,30 @@ const vercel = JSON.parse(
 const productionHeaders = Object.fromEntries(
   vercel.headers.find((h) => h.source === '/(.*)')!.headers.map((h) => [h.key, h.value]),
 )
+
+const { VITE_SUPABASE_URL: cloudUrl, VITE_SUPABASE_PUBLISHABLE_KEY: cloudKey = '' } = loadEnv(
+  process.env.NODE_ENV ?? 'development',
+  process.cwd(),
+)
+
+// Tudo o que começa com VITE_ vai para dentro do app, à vista de qualquer um.
+const isSecretKey =
+  cloudKey.startsWith('sb_secret_') ||
+  Buffer.from(cloudKey.split('.')[1] ?? '', 'base64').toString().includes('service_role')
+if (isSecretKey) {
+  throw new Error(
+    'VITE_SUPABASE_PUBLISHABLE_KEY está com a chave SECRETA do Supabase. Use a chave pública (sb_publishable_...).',
+  )
+}
+
+// Só nos testes com o Supabase local: a produção já libera *.supabase.co.
+if (cloudUrl && !cloudUrl.includes('.supabase.co')) {
+  const csp = 'Content-Security-Policy'
+  productionHeaders[csp] = productionHeaders[csp]!.replace(
+    'connect-src',
+    `connect-src ${new URL(cloudUrl).origin}`,
+  )
+}
 
 export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },

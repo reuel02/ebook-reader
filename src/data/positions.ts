@@ -20,6 +20,16 @@ export async function loadPosition(bookId: string): Promise<ReadingPosition | un
   return all.find((p) => p.deviceId === deviceId) ?? mostRecent(all)
 }
 
+/** Leitura mais recente que `since` feita em outro aparelho. */
+export async function findNewerElsewhere(
+  bookId: string,
+  since: number,
+): Promise<ReadingPosition | undefined> {
+  const deviceId = await getDeviceId()
+  const all = await db.positions.where('bookId').equals(bookId).toArray()
+  return mostRecent(all.filter((p) => p.deviceId !== deviceId && p.updatedAt > since))
+}
+
 export async function savePosition(bookId: string, input: PositionInput): Promise<void> {
   const deviceId = await getDeviceId()
   await db.transaction('rw', db.positions, db.dirty, async () => {

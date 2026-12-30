@@ -1,0 +1,17 @@
+{
+  // Só para o ambiente local de testes (veja CLAUDE.md). O projeto na nuvem é
+  // configurado pelo painel do Supabase.
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "marginalia",
+  "api": {
+    "port": 54321,
+    // Como nos projetos novos da nuvem: nada fica acessível sem GRANT explícito.
+    "auto_expose_new_tables": false
+  },
+  "db": { "port": 54322, "major_version": 17, "seed": { "enabled": false } },
+  "storage": { "file_size_limit": "50MiB" },
+  "auth": {
+    "site_url": "http://localhost:4173",
+    "enable_signup": false
+  }
+}

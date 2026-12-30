@@ -1,7 +1,7 @@
 /**
  * Modelo de dados. Todo registro sincronizável tem ID gerado no cliente,
- * datas em milissegundos e exclusão lógica. Só a fase 4 envia para a nuvem,
- * mas o formato já nasce pronto para isso.
+ * datas em milissegundos e exclusão lógica. As tabelas da nuvem têm os mesmos
+ * campos (supabase/migrations).
  */
 
 export interface SyncFields {
@@ -145,6 +145,15 @@ export interface DirtyRecord {
   table: SyncedTable
   recordId: string
   changedAt: number
+  /** Como o registro estava na última sincronização; ausente se nunca foi enviado. */
+  base?: SyncFields & { id: string }
+}
+
+/** Livro com cópia guardada na nuvem, segundo a última consulta. */
+export interface CloudFile {
+  bookId: string
+  hasPdf: boolean
+  hasCover: boolean
 }
 
 export interface MetaEntry {

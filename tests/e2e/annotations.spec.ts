@@ -1,35 +1,22 @@
 import { readFile } from 'node:fs/promises'
 import type { Download } from '@playwright/test'
-import { addBooks, expectPage, expectRendered, goToPage, hideControls, openBook, panelButton, startReading, tapAt } from './helpers'
+import {
+  addBooks,
+  expectPage,
+  expectRendered,
+  goToPage,
+  hideControls,
+  marks,
+  openBook,
+  pageFrame,
+  panelButton,
+  selectionBar as bar,
+  selectRuns,
+  startReading,
+  tapAt,
+  tapFirstMark,
+} from './helpers'
 import { expect, test, type Page } from './test'
-
-const pageFrame = (page: Page, n: number) =>
-  page.getByRole('group', { name: `Página ${n}`, exact: true })
-
-/** Seleciona do trecho `from` ao trecho `to` da camada de texto. */
-async function selectRuns(page: Page, n: number, from: number, to = from, endPage = n) {
-  await expect(pageFrame(page, endPage).locator('.textLayer .endOfContent')).toBeAttached()
-  await page.evaluate(
-    ([n, from, to, endPage]) => {
-      const run = (p: number, i: number) =>
-        document.querySelectorAll(`[data-page="${p}"] .textLayer > span`)[i]!.firstChild!
-      const last = run(endPage, to)
-      document
-        .getSelection()!
-        .setBaseAndExtent(run(n, from), 0, last, last.textContent!.length)
-    },
-    [n, from, to, endPage] as const,
-  )
-}
-
-const bar = (page: Page) => page.getByRole('toolbar', { name: 'Texto selecionado' })
-const marks = (page: Page, n = 1) => pageFrame(page, n).locator('[data-highlight]')
-
-async function tapFirstMark(page: Page, n = 1) {
-  const box = (await marks(page, n).first().boundingBox())!
-  const { width, height } = page.viewportSize()!
-  await tapAt(page, (box.x + box.width / 2) / width, (box.y + box.height / 2) / height)
-}
 
 const openNotes = async (page: Page) => {
   await hideControls(page)

@@ -11,3 +11,5 @@ tests/.fixtures
 *.local
 .DS_Store
 public/pdfjs
+supabase/.temp
+supabase/.branches

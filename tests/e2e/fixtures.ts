@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { createWriteStream, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { finished } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
@@ -122,5 +123,10 @@ export default async function setup() {
     }
   })
   await write('estrada', { info: { Title: 'A Estrada', Author: 'Beto Autor' } }, typesetBook)
+  // Maior que os 6 MB de cada pedaço enviado à nuvem.
+  await write('pesado', { info: { Title: 'Livro Pesado' } }, (pdf) => {
+    textPages(pdf, 3, 'Pesado')
+    pdf.file(randomBytes(14_000_000), { name: 'peso.bin' })
+  })
   writeFileSync(fixture('corrompido'), 'isto não é um PDF')
 }

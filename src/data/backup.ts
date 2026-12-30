@@ -1,17 +1,8 @@
-import { db } from './db'
-import type { SyncedTable, SyncFields } from './schema'
+import { db, markDirty } from './db'
+import { readRow, SYNCED_TABLES, type Row } from './records'
+import type { SyncedTable } from './schema'
 
 const FORMAT = 1
-const TABLES: SyncedTable[] = [
-  'books',
-  'annotations',
-  'positions',
-  'sessions',
-  'collections',
-  'bookCollections',
-]
-
-type Row = SyncFields & { id: string } & Record<string, unknown>
 
 interface BackupFile {
   app: 'marginalia'
@@ -21,9 +12,9 @@ interface BackupFile {
 }
 
 export async function exportBackup(now = new Date()): Promise<BackupFile> {
-  return db.transaction('r', TABLES, async () => {
+  return db.transaction('r', SYNCED_TABLES, async () => {
     const data = {} as BackupFile['data']
-    for (const table of TABLES) data[table] = (await db.table(table).toArray()) as Row[]
+    for (const table of SYNCED_TABLES) data[table] = (await db.table(table).toArray()) as Row[]
     return { app: 'marginalia', format: FORMAT, exportedAt: now.toISOString(), data }
   })
 }
@@ -49,8 +40,8 @@ export async function importBackup(json: string): Promise<ImportSummary> {
   const summary: ImportSummary = { changed: 0, books: 0, annotations: 0, skipped: 0 }
   const now = Date.now()
 
-  await db.transaction('rw', [...TABLES, 'dirty'], async () => {
-    for (const table of TABLES) {
+  await db.transaction('rw', [...SYNCED_TABLES, 'dirty'], async () => {
+    for (const table of SYNCED_TABLES) {
       const rows = data[table]
       if (!Array.isArray(rows)) continue
       for (const candidate of rows as unknown[]) {
@@ -67,13 +58,13 @@ export async function importBackup(json: string): Promise<ImportSummary> {
           const { bookId, deviceId } = row
           if ((await db.positions.where({ bookId, deviceId }).count()) > 0) continue
         }
+        await markDirty(table, row.id, now)
         await db.table(table).put({
           ...row,
           rev: local?.rev ?? null,
           // A recuperação precisa ser mais nova que a exclusão para valer nos outros aparelhos.
           updatedAt: isRecovery ? now : row.updatedAt,
         })
-        await db.dirty.put({ table, recordId: row.id, changedAt: now })
         summary.changed++
         if (table === 'books' && !row.deletedAt) summary.books++
         if (table === 'annotations' && !row.deletedAt) summary.annotations++
@@ -97,93 +88,4 @@ function parseBackup(json: string): Record<string, unknown> {
     throw new BackupError('Este backup é de uma versão mais nova. Atualize o app e tente de novo.')
   }
   return file.data
-}
-
-// ---------- Conferência dos registros ----------
-
-type Check = (value: unknown) => boolean
-
-const text: Check = (v) => typeof v === 'string'
-const id: Check = (v) => typeof v === 'string' && v.length > 0 && v.length <= 64
-const number: Check = (v) => typeof v === 'number' && Number.isFinite(v)
-const page: Check = (v) => Number.isInteger(v) && (v as number) >= 1
-const optional =
-  (check: Check): Check =>
-  (v) =>
-    v === null || check(v)
-const oneOf =
-  (...values: string[]): Check =>
-  (v) =>
-    values.includes(v as string)
-const shape =
-  (fields: Record<string, Check>): Check =>
-  (v) =>
-    typeof v === 'object' &&
-    v !== null &&
-    Object.entries(fields).every(([key, check]) => check((v as Record<string, unknown>)[key]))
-
-const syncFields = {
-  id,
-  createdAt: number,
-  updatedAt: number,
-  deletedAt: optional(number),
-}
-const textPoint = shape({ page, offset: number })
-
-const fields: Record<SyncedTable, Record<string, Check>> = {
-  books: {
-    sha256: (v) => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v),
-    fileName: text,
-    fileSize: number,
-    title: text,
-    author: text,
-    pageCount: page,
-    status: oneOf('unread', 'reading', 'finished'),
-    finishedAt: optional(number),
-  },
-  annotations: {
-    bookId: id,
-    type: oneOf('highlight', 'note', 'bookmark'),
-    page,
-    color: optional(oneOf('yellow', 'green', 'blue', 'pink')),
-    note: text,
-    anchor: optional(
-      shape({
-        start: textPoint,
-        end: textPoint,
-        quote: text,
-        before: text,
-        after: text,
-        extractionVersion: number,
-      }),
-    ),
-    point: optional(shape({ x: number, y: number })),
-  },
-  positions: {
-    bookId: id,
-    deviceId: id,
-    mode: oneOf('page', 'text'),
-    page,
-    y: number,
-    textOffset: optional(number),
-    extractionVersion: number,
-  },
-  sessions: {
-    bookId: id,
-    deviceId: id,
-    startedAt: number,
-    activeSeconds: number,
-    pagesRead: number,
-  },
-  collections: { name: text },
-  bookCollections: { bookId: id, collectionId: id },
-}
-
-/** Aceita só os campos conhecidos e com o tipo certo. */
-function readRow(table: SyncedTable, candidate: unknown): Row | null {
-  const checks = { ...syncFields, ...fields[table] }
-  if (!shape(checks)(candidate)) return null
-  const source = candidate as Row
-  const row = Object.fromEntries(Object.keys(checks).map((key) => [key, source[key]]))
-  return { ...row, rev: null } as Row
 }
