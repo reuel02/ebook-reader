@@ -176,6 +176,14 @@ test.describe('gestos', () => {
     await touch(page, 'touchmove', [[320, 400]])
     await touch(page, 'touchend', [])
     await expectPage(page, 1)
+    // Dois seguidos, sem esperar a animação do primeiro.
+    for (let i = 0; i < 2; i++) {
+      await touch(page, 'touchstart', [[300, 400]])
+      await touch(page, 'touchmove', [[250, 402]])
+      await touch(page, 'touchmove', [[120, 404]])
+      await touch(page, 'touchend', [])
+    }
+    await expectPage(page, 3)
   })
 
   test('pinça amplia e mantém o ponto sob os dedos', async ({ page }) => {

@@ -163,6 +163,12 @@ test('desliza entre telas e capítulos e muda a letra com a pinça', async ({ pa
   await swipe(320, 100)
   await expect.poll(() => visibleText(page)).toBe(start)
 
+  // Dois deslizes seguidos, sem esperar a animação do primeiro.
+  await swipe(320, 100)
+  await swipe(100, 320)
+  await page.waitForTimeout(400)
+  expect(await visibleText(page)).toBe(start)
+
   const size = () =>
     view(page).locator('.flow').first().evaluate((e) => getComputedStyle(e).fontSize)
   expect(await size()).toBe('19px')

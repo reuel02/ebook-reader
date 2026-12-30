@@ -1,10 +1,10 @@
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
 import type { TextPoint } from '@/data/schema'
 import { firstPoint, flowRuns, rectOfPoint } from './flowGeometry'
 import { TextSection } from './TextSection'
 import { Preparing, toReadingPoint, type TextFlowProps } from './TextView'
 import { scaleText } from './textLayout'
+import { useDelayedTurn } from './useDelayedTurn'
 import { useGestures } from './useGestures'
 import { useSectionContents } from './useSections'
 
@@ -32,7 +32,7 @@ export function TextPagedView({
 }: TextFlowProps) {
   const root = useRef<HTMLDivElement>(null)
   const track = useRef<HTMLDivElement>(null)
-  const isTurning = useRef(false)
+  const { turnLater, finishTurn } = useDelayedTurn()
   /** O que precisa estar na tela; continua valendo quando a letra ou a tela mudam. */
   const anchor = useRef<TextPoint | 'start' | 'end'>(target.point)
   const [shownTarget, setShownTarget] = useState(target)
@@ -146,24 +146,16 @@ export function TextPagedView({
     onTap,
     swipe: {
       enabled: true,
+      onStart: finishTurn,
       onMove(dx) {
-        if (isTurning.current) return
         slideTo(canTurn(dx < 0 ? 1 : -1) ? dx : dx / 4, false)
       },
       onEnd(dx, velocity) {
-        if (isTurning.current) return
         const direction = dx < 0 ? 1 : -1
         const isFar = Math.abs(dx) > stride * 0.25 || Math.abs(velocity) > 0.35
         if (!isFar || dx === 0 || !canTurn(direction)) return slideTo(0, true)
-        isTurning.current = true
         slideTo(-direction * stride, true)
-        setTimeout(
-          () => {
-            flushSync(() => turn(direction))
-            isTurning.current = false
-          },
-          reducedMotion() ? 0 : 180,
-        )
+        turnLater(() => turn(direction))
       },
     },
   })

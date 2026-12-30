@@ -21,6 +21,20 @@ const sheet = (page: Page) => page.getByRole('dialog')
 const books = (page: Page) => page.getByRole('list', { name: 'Livros' })
 const library = (page: Page) => page.getByRole('button', { name: 'Voltar à biblioteca' })
 
+const SERVER = `${process.env.VITE_SUPABASE_URL}/**`
+const isWebKit = (page: Page) => page.context().browser()?.browserType().name() !== 'chromium'
+
+/**
+ * Sem internet. O WebKit do Playwright não simula isso com service worker; nele,
+ * só a nuvem fica fora de alcance.
+ */
+const disconnect = (page: Page) =>
+  isWebKit(page)
+    ? page.context().route(SERVER, (route) => route.abort())
+    : page.context().setOffline(true)
+const reconnect = (page: Page) =>
+  isWebKit(page) ? page.context().unroute(SERVER) : page.context().setOffline(false)
+
 async function fillSignIn(page: Page, email: string, password = PASSWORD) {
   await cloudButton(page).click()
   await sheet(page).getByLabel('E-mail').fill(email)
@@ -113,7 +127,7 @@ test('o que é feito num aparelho aparece no outro', async ({ page, newDevice })
   await sheet(other).getByRole('button', { name: 'Concluir' }).click()
 
   // Baixado uma vez, abre sem internet.
-  await other.context().setOffline(true)
+  await disconnect(other)
   await backToLibrary(other)
   await expect(cloudButton(other, 'sem conexão')).toBeVisible()
   await expect(books(other).getByRole('img', { name: 'Não baixado neste aparelho' })).toBeHidden()
@@ -135,18 +149,18 @@ test('lê e anota sem internet, e as notas divergentes sobrevivem', async ({ pag
   await expect(marks(other)).toHaveCount(1)
 
   // Os dois anotam o mesmo destaque desconectados.
-  await page.context().setOffline(true)
-  await other.context().setOffline(true)
+  await disconnect(page)
+  await disconnect(other)
   await openBook(page, 'O Romance de Teste')
   await hideControls(page)
   await writeNote(page, 'Escrita no metrô')
   await hideControls(other)
   await writeNote(other, 'Escrita em casa')
 
-  await page.context().setOffline(false)
+  await reconnect(page)
   await backToLibrary(page)
   await sync(page)
-  await other.context().setOffline(false)
+  await reconnect(other)
   await backToLibrary(other)
   await sync(other)
   await sync(page)
@@ -309,10 +323,10 @@ test('token vencido sem internet não derruba a conta', async ({ page }) => {
     localStorage.setItem(key, JSON.stringify({ ...session, expires_at: 1 }))
   })
   // Só o Supabase fica fora do ar, para a página poder recarregar.
-  await page.route(`${process.env.VITE_SUPABASE_URL}/**`, (route) => route.abort())
+  await page.route(SERVER, (route) => route.abort())
   await page.reload()
   await expect(cloudButton(page, 'sem conexão')).toBeVisible({ timeout: 40_000 })
-  await page.unroute(`${process.env.VITE_SUPABASE_URL}/**`)
+  await page.unroute(SERVER)
   await sync(page)
 })
 

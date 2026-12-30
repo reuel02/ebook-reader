@@ -38,7 +38,7 @@ export function isNetworkError(error: unknown): boolean {
     name === 'AuthRetryableFetchError' ||
     status === 0 ||
     (typeof status === 'number' && status >= 502 && status <= 504) ||
-    /failed to fetch|load failed|network ?error|network connection|appears to be offline/i.test(message ?? '')
+    /failed to fetch|load failed|network ?error|network connection|appears to be offline|module script failed|dynamically imported module/i.test(message ?? '')
   )
 }
 

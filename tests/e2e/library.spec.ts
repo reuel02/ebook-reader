@@ -93,6 +93,15 @@ test('funciona sem internet depois da primeira visita', async ({ page, context, 
   await expectRendered(page, 1)
 })
 
+test('na primeira visita, sem reabrir, já abre livros sem internet', async ({ page, context, browserName }) => {
+  test.skip(browserName === 'webkit', 'o WebKit do Playwright não simula offline com service worker')
+  await addBooks(page, 'romance')
+  await expect(page.getByRole('list', { name: 'Livros' }).getByRole('listitem')).toHaveCount(1)
+  await page.waitForFunction(() => navigator.serviceWorker.controller)
+  await context.setOffline(true)
+  await openBook(page, 'O Romance de Teste')
+})
+
 test('explica por que a aba privada do Safari não serve', async ({ browser, browserName }) => {
   test.skip(browserName !== 'webkit', 'limite só do Safari')
   const page = await browser.newPage()

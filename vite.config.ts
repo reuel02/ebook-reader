@@ -70,6 +70,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // Já na primeira visita, para o app funcionar sem internet sem ser reaberto.
+        clientsClaim: true,
         globPatterns: ['**/*.{js,mjs,css,html,svg,png,woff2,wasm,pfb,ttf,icc}'],
         globIgnores: ['**/*-{cyrillic,cyrillic-ext,greek,greek-ext,vietnamese}-*', '**/*_nowasm_fallback.js'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,

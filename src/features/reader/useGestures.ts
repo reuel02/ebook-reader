@@ -26,6 +26,8 @@ interface GestureOptions {
   /** Permite arrastar a página para o lado. Ausente na rolagem contínua. */
   swipe?: {
     enabled: boolean
+    /** Antes do primeiro movimento. */
+    onStart: () => void
     onMove: (dx: number) => void
     onEnd: (dx: number, velocity: number) => void
   }
@@ -116,6 +118,7 @@ export function useGestures(root: RefObject<HTMLElement | null>, options: Gestur
           const isHorizontal = Math.abs(dx) > Math.abs(dy) * 1.2
           const isQuick = e.timeStamp - startTime < LONG_PRESS
           state = isHorizontal && isQuick && swipe()?.enabled ? 'swipe' : 'ignore'
+          if (state === 'swipe') swipe()?.onStart()
         }
         if (state === 'swipe') {
           if (e.cancelable) e.preventDefault()

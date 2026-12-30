@@ -22,6 +22,7 @@ export default defineConfig({
   webServer: {
     command: 'npm run preview -- --port 4173 --strictPort',
     port: 4173,
-    reuseExistingServer: !process.env.CI,
+    // O servidor da nuvem depende do endereço do Supabase: precisa ser sempre novo.
+    reuseExistingServer: !process.env.CI && !isCloud,
   },
 })

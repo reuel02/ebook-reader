@@ -1,7 +1,7 @@
 import { useImperativeHandle, useLayoutEffect, useRef } from 'react'
-import { flushSync } from 'react-dom'
 import { frameFor, frameToY, yToFrame, type Frame } from '@/core/reader/layout'
 import { PageSurface } from './PageSurface'
+import { useDelayedTurn } from './useDelayedTurn'
 import { useGestures } from './useGestures'
 import { READ_LINE, type ViewProps } from './viewTypes'
 
@@ -29,7 +29,7 @@ export function PagedView({
 }: ViewProps) {
   const root = useRef<HTMLDivElement>(null)
   const track = useRef<HTMLDivElement>(null)
-  const isTurning = useRef(false)
+  const { turnLater, finishTurn } = useDelayedTurn()
   const y = useRef(target.y)
   const pageCount = pageSizes.length
 
@@ -76,27 +76,21 @@ export function PagedView({
     onTap,
     swipe: {
       enabled: frameWidth <= area.width + 1,
+      onStart: finishTurn,
       onMove(dx) {
-        if (isTurning.current) return
         const blocked = (dx > 0 && page === 1) || (dx < 0 && page === pageCount)
         slideTo(`${blocked ? dx / 4 : dx}px`, false)
       },
       onEnd(dx, velocity) {
-        if (isTurning.current) return
         const direction = dx < 0 ? 1 : -1
         const isFar = Math.abs(dx) > area.width * 0.25 || Math.abs(velocity) > 0.35
         const canTurn = direction > 0 ? page < pageCount : page > 1
         if (!isFar || !canTurn || dx === 0) return slideTo('0px', true)
-        isTurning.current = true
         slideTo(`${-direction * 100}%`, true)
-        setTimeout(
-          () => {
-            flushSync(() => onTurn(direction))
-            slideTo('0px', false)
-            isTurning.current = false
-          },
-          reducedMotion() ? 0 : 180,
-        )
+        turnLater(() => {
+          onTurn(direction)
+          slideTo('0px', false)
+        })
       },
     },
   })

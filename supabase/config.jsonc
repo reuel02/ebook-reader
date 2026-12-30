@@ -4,11 +4,12 @@
   "$schema": "https://supabase.com/schemas/config/v1.json",
   "project_id": "marginalia",
   "api": {
-    "port": 54321,
+    "port": 25421,
     // Como nos projetos novos da nuvem: nada fica acessível sem GRANT explícito.
     "auto_expose_new_tables": false
   },
-  "db": { "port": 54322, "major_version": 17, "seed": { "enabled": false } },
+  // Portas baixas: as acima de 32768 o Linux pode já ter dado a outro programa.
+  "db": { "port": 25422, "shadow_port": 25420, "major_version": 17, "seed": { "enabled": false } },
   "storage": { "file_size_limit": "50MiB" },
   "auth": {
     "site_url": "http://localhost:4173",
